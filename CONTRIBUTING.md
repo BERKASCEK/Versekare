@@ -1,15 +1,12 @@
 # Contributing to Versekare
 
-## Contribution policy
+## Project and contribution policy
 
-Versekare is currently a single-author project maintained by **BERKASCEK**. External source changes and pull requests are not accepted at this time.
+Versekare is a single-author project maintained and updated by **BERKASCEK**. The project is publicly available for people to download and use, subject to the [license](LICENSE). Individuals may use it for personal, non-commercial purposes.
 
-This means:
+The project owner is the only person who makes and publishes changes to the project. External code and documentation contributions, patches, and pull requests are not accepted. Issues may still be used to report problems or suggest ideas, but there is no guarantee that they will be implemented.
 
-- Pull requests from other contributors will not be merged.
-- Proposed code or documentation changes should not be submitted as patches or PRs.
-- Issues may still be used to report problems or suggest ideas, but there is no guarantee that they will be implemented.
-- Forking or redistribution is prohibited under the project [license](LICENSE).
+Downloading the official repository for permitted personal use does not grant permission to redistribute it, publish modified copies, or create and distribute forks. See the [license](LICENSE) for the full terms.
 
 ## Development setup for the project owner
 
