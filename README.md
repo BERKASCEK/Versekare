@@ -21,12 +21,34 @@ Windows'ta çalan müziği dinleyen; sözleri orijinal dilinde duvar kağıdına
 | Windows 10/11 64-bit | SMTC ve WASAPI için gerekli |
 | Python 3.11+ | Bu projede 3.13 ile geliştirildi |
 | [Ollama](https://ollama.com/) | Yerel görsel model sunucusu |
-| `qwen3-vl:4b-instruct` | Yaklaşık 3,9 GB; 8 GB VRAM'e kadar GPU offload desteklenir |
+| `qwen3-vl:4b-instruct` | ~3,3 GB indirme; varsayılan model |
 | [Lively Wallpaper](https://www.rocksdanister.com/lively/) | İsteğe bağlı; tarayıcıda da çalışır |
 | RAM | 8 GB minimum, 16 GB önerilir |
-| Disk | Model, Python ortamı ve fotoğraf önbelleği için ~10 GB |
+| Disk | ~10 GB (4B model); daha büyük modellerde artar |
 
-> Daha hızlı ama daha yüzeysel indeksleme için `qwen3-vl:2b-instruct` kullanılabilir.
+### Model önerileri
+
+**Görsel model (VLM)** — fotoğraf analizi:
+
+| Model | İndirme | Önerilen sistem | Not |
+| --- | --- | --- | --- |
+| `qwen3-vl:2b-instruct` | ~1,9 GB | 8 GB RAM; GPU yok veya 4 GB VRAM | En hızlı seçenek; açıklamalar daha yüzeysel. |
+| `qwen3-vl:4b-instruct` | ~3,3 GB | 16 GB RAM; 4 GB+ VRAM | **Varsayılan ve test edilen.** Kalite/hız dengesi. |
+| `qwen3-vl:8b-instruct` | ~6,2 GB | 32 GB RAM; 12 GB+ VRAM | Daha ayrıntılı analiz; daha yavaş. Bu projede test edilmedi. |
+
+**Gömme modeli** — söz/fotoğraf metin eşleştirmesi:
+
+| Model | Boyut | Öneri |
+| --- | --- | --- |
+| `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | 768 | **Varsayılan ve test edilen.** Türkçe dahil çok dilli; CPU'da yeterince hızlı. |
+| `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | 384 | Düşük donanımda daha hızlı ve daha az bellek; eşleşme kalitesi biraz daha düşük. |
+| `BAAI/bge-m3` | 1024 | Daha güçlü çok dilli model; daha yavaş ve daha fazla bellek. Gelişmiş kullanım, bu projede test edilmedi. |
+
+**Kısa seçim:** GPU yok / 8 GB RAM → 2B; 16 GB RAM + 4 GB VRAM → 4B (varsayılan); 32 GB RAM + 12 GB VRAM → 8B.
+
+> Ollama'daki süssüz `qwen3-vl` etiketleri Thinking varyantına denk gelebilir; bu proje `-instruct` etiketleriyle geliştirildi.
+>
+> VLM değiştirdikten sonra `config.yaml` → `ollama.model` değerini güncelleyin ve fotoğrafları `--force` ile yeniden indeksleyin. Gömme modelini değiştirirseniz `embedding.model` / `embedding.dim` değerlerini güncelleyin, `scripts/reembed.py` çalıştırın ve `MATCHER_VERSION` değerini artırın.
 
 ## Kurulum
 
