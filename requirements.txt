@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+websockets
+httpx
+PyYAML
+Pillow
+numpy
+scipy
+soundcard
+fastembed
+winrt-Windows.Media.Control

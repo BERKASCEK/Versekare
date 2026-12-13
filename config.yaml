@@ -1,0 +1,54 @@
+# Versekare ayarları
+paths:
+  # Göreli yollar proje köküne göre çözülür.
+  photos_dir: "photos"
+  lyrics_dir: "lyrics"
+  data_dir: "data"
+  wallpaper_dir: "wallpaper"
+
+server:
+  host: "127.0.0.1"
+  port: 8765
+
+lyrics:
+  # Önce yerel .lrc aranır; bulunamazsa LRCLIB'e bakılır.
+  allow_online: true
+  lrclib_base: "https://lrclib.net"
+  timeout: 8.0
+
+peaks:
+  # WASAPI loopback + şarkı ortalamasına göre yükseliş/kapanış aralığı.
+  enabled: true
+  max_peaks: 9          # bir çalımda en fazla kaç zirve
+  max_candidates: 10    # önbelleğe yazılan aralık üst sınırı
+  min_gap: 10.0         # iki zirve başlangıcı arası en az saniye
+  confirm_s: 0.5        # yükselişin oturması için gereken süre
+  warmup: 8.0           # şarkı ortalaması oturmadan tetikleme
+  intro_guard_s: 15.0   # şarkı başındaki giriş yükselmelerini yok say
+  level_db: 2.5         # ortalamanın kaç dB üstü yükseliş sayılır
+  release_db: 0.5       # ortalamaya dönüşte zirve kapanır
+  fall_db: 2.5          # zirve tepesinden bu kadar düşünce kapanır
+  max_peak_s: 6.0       # bir zirve aralığının en uzun süresi
+  min_peak_s: 1.2       # önbelleğe alınacak en kısa zirve süresi
+  silence_db: -45.0
+  window_ms: 250
+  fallback_color: "#ff7a45"
+  accent_color: "#ff3b30"
+
+ollama:
+  host: "http://127.0.0.1:11434"
+  model: "qwen3-vl:4b-instruct"
+  max_image_px: 768
+  num_ctx: 4096
+  # Zengin analiz şeması (betimleme + listeler) için daha uzun çıktı alanı.
+  # JSON yarıda kesilirse model bir kez daha denenir; 900 bunu azaltır.
+  num_predict: 900
+  # 4B VLM'yi GPU ağırlıklı çalıştır; 4 GB VRAM'de ölçülen %100 GPU.
+  num_gpu: 99
+
+embedding:
+  model: "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
+  dim: 768
+  # DirectML denendi; 4 GB VRAM + Lively ile oturum kararsız olduğu için CPU.
+  providers:
+    - CPUExecutionProvider

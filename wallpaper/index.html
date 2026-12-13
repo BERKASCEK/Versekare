@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Versekare</title>
+  <link rel="stylesheet" href="style.css?v=6" />
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <div class="photo-blur" id="photoBlur"></div>
+    <div class="photo-layer" id="photoLayer">
+      <img class="photo-img" id="photoA" alt="" />
+      <img class="photo-img" id="photoB" alt="" />
+      <div class="photo-scrim"></div>
+    </div>
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="vignette"></div>
+    <div class="grain"></div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span class="brand-name">Versekare</span>
+    </div>
+    <div class="clock" id="clock">--:--</div>
+  </header>
+
+  <main class="stage">
+    <section class="idle" id="idle">
+      <div class="idle-pulse"></div>
+      <h1>Müzik bekleniyor</h1>
+      <p>Apple Music web oynatıcıda bir şarkı başlat.</p>
+    </section>
+
+    <section class="player hidden" id="player">
+      <div class="lyrics">
+        <div class="line prev" id="linePrev"></div>
+        <div class="line cur" id="lineCur"><span class="line-text" id="lineText"></span></div>
+        <div class="line next" id="lineNext"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="peak-glow" id="peakGlow" aria-hidden="true"></div>
+
+  <footer class="meta hidden" id="meta">
+    <div class="cover" id="cover"><img id="coverImg" alt="" /><span>♪</span></div>
+    <div class="track-info">
+      <div class="title" id="title"></div>
+      <div class="artist" id="artist"></div>
+      <div class="progress"><div class="bar" id="bar"></div></div>
+      <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+    </div>
+    <div class="badge" id="badge">canlı</div>
+  </footer>
+
+  <div class="photo-note hidden" id="photoNote">
+    <span class="photo-caption" id="photoCaption"></span>
+    <span class="photo-meta" id="photoMeta"></span>
+  </div>
+  <div class="conn" id="conn" title="sunucu bağlantısı"></div>
+  <script src="app.js?v=6"></script>
+</body>
+</html>

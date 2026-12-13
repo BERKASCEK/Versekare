@@ -1,0 +1,32 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Çalışma zamanı verisi
+data/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Kullanıcı medyası
+photos/*
+!photos/.gitkeep
+lyrics/*
+!lyrics/.gitkeep
+
+# Yerel ayar ve yedekler
+config.local.yaml
+_yedek/
+
+# İşletim sistemi / editör
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
