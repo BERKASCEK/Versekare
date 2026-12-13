@@ -1,7 +1,7 @@
 @echo off
-rem Versekare fotoğraf indeksleme; pencere hata olsa da açık kalır.
+rem Versekare photo indexing; the window stays open on errors.
 cd /d "%~dp0"
 .\.venv\Scripts\python.exe scripts\index_photos.py %*
 echo.
-echo Bitti. Bu pencereyi kapatabilirsin.
+echo Done. You can close this window.
 pause

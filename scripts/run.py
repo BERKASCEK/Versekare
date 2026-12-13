@@ -12,7 +12,7 @@ from sync_lively import sync_lively  # noqa: E402
 if __name__ == "__main__":
     try:
         for folder in sync_lively():
-            print(f"Lively güncellendi: {folder}")
+            print(f"Lively updated: {folder}")
     except Exception as exc:  # senkron başarısız olsa da sunucu açılsın
-        print(f"Lively senkron hatası: {exc}")
+        print(f"Lively sync error: {exc}")
     main()

@@ -1,31 +1,31 @@
-# Geliştirici Haritası — Versekare
+# Developer Map — Versekare
 
-Bu doküman projeyi devralacak geliştiriciler ve kod tabanında çalışacak yapay zekâ ajanları için yazıldı. Amacı yalnızca dosyaları listelemek değil; **hangi dosyanın neyden sorumlu olduğunu, verinin nasıl aktığını, hangi değişikliğin hangi önbelleği geçersiz kıldığını ve nerede tuzaklar olduğunu** tek yerden anlatmak.
+This document is written for developers taking over the project and for AI agents working in the codebase. Its goal is not just to list files; it explains **what each file is responsible for, how data flows, which changes invalidate which cache, and where the traps are** in one place.
 
-> Kullanıcı kurulumu, Lively entegrasyonu ve sorun giderme için önce [README.md](README.md) dosyasına bak.
+> For user installation, Lively integration, and troubleshooting, start with [README.md](README.md).
 
 ---
 
-## 1. Bir bakışta
+## 1. At a glance
 
-| Katman | Teknoloji | Girdi | Çıktı |
+| Layer | Technology | Input | Output |
 | --- | --- | --- | --- |
-| Medya okuma | WinRT SMTC (`winrt-Windows.Media.Control`) | Windows medya oturumu | `TrackSnapshot` |
-| Söz | Yerel `.lrc` + LRCLIB + SQLite önbelleği | Sanatçı/parça/albüm/süre | `Line` listesi |
-| Fotoğraf indeksleme | Ollama VLM + fastembed | Fotoğraf dosyaları | Zengin metin + 2 vektör + palet |
-| Eşleştirme | NumPy kosinüs benzerliği + Türkçe kelime örtüşmesi + cezalı seçim | Söz satırları + fotoğraf vektörleri | Satır başına fotoğraf (`storyboard`) |
-| Sunum | FastAPI + WebSocket + statik HTML/CSS/JS | Motor durumu | Lively web duvar kağıdı |
-| Ayar | `config.yaml` + dataclass varsayılanları | — | `Config` |
+| Media reading | WinRT SMTC (`winrt-Windows.Media.Control`) | Windows media session | `TrackSnapshot` |
+| Lyrics | Local `.lrc` + LRCLIB + SQLite cache | Artist/title/album/duration | `Line` list |
+| Photo indexing | Ollama VLM + fastembed | Photo files | Rich text + 2 vectors + palette |
+| Matching | NumPy cosine similarity + language-aware keyword overlap + penalized selection | Lyric lines + photo vectors | Photo per line (`storyboard`) |
+| Presentation | FastAPI + WebSocket + static HTML/CSS/JS | Engine state | Lively web wallpaper |
+| Settings | `config.yaml` + dataclass defaults | — | `Config` |
 
-Çalışma zamanında **tek bir Python süreci** vardır: FastAPI/uvicorn. VLM yalnızca indeksleme sırasında, ayrı bir CLI sürecinde kullanılır. Metin gömme modeli hem indeksleme hem sunucu sürecinde yüklenir.
+At runtime there is **one Python process**: FastAPI/uvicorn. The VLM is used only during indexing, in a separate CLI process. The text embedding model is loaded in both the indexing and server processes.
 
-Windows'a özgü tek bağımlılık SMTC okumasıdır. Diğer katmanlar (söz, DB, eşleştirme, web) platformdan bağımsız yazılmıştır; yine de proje Windows + Lively hedefiyle tasarlandı.
+The only Windows-specific dependency is SMTC reading. The other layers (lyrics, DB, matching, web) are platform-independent; the project is still designed for Windows + Lively.
 
 ---
 
-## 2. Büyük resim: veri akışı
+## 2. Big picture: data flow
 
-### 2.1 Çalışma zamanı
+### 2.1 Runtime
 
 ```
 Windows SMTC
@@ -34,28 +34,28 @@ Windows SMTC
 app/nowplaying.py  ──► TrackSnapshot
     │
     ▼
-app/engine.py  ── her 250 ms ──► PositionClock (yumuşatılmış pozisyon)
+app/engine.py  ── every 250 ms ──► PositionClock (smoothed position)
     │
-    ├── parça değiştiyse ──► app/lyrics.py ──► .lrc / LRCLIB / SQLite
+    ├── track changed ──► app/lyrics.py ──► .lrc / LRCLIB / SQLite
     │                              │
     │                              ▼
     │                        Line[] (start, end, text)
     │
-    ├── sözler hazırsa ──► app/matcher.py
+    ├── lyrics ready ──► app/matcher.py
     │                          │
-    │                          ├── DB'den scene + hook vektörleri
-    │                          ├── satır bağlamı (komşu + tema)
-    │                          ├── hibrit skor + kelime örtüşmesi
-    │                          └── cezalı/çeşitlendirilmiş seçim
+    │                          ├── scene + hook vectors from DB
+    │                          ├── line context (neighbors + theme)
+    │                          ├── hybrid score + keyword overlap
+    │                          └── penalized/diversified selection
     │                              │
     │                              ▼
-    │                        storyboard (satır → photo_id)
+    │                        storyboard (line → photo_id)
     │
-    └── her tick ──► _build_state()
+    └── every tick ──► _build_state()
                          │
                          ├── line/prev/next
                          ├── photo (id, url, caption, meta, fit)
-                         ├── mood (fotoğraf paleti)
+                         ├── mood (photo palette)
                          └── lyrics meta
                               │
                               ▼
@@ -65,49 +65,49 @@ app/engine.py  ── her 250 ms ──► PositionClock (yumuşatılmış pozis
                         WebSocket /ws ──► wallpaper/app.js
 ```
 
-### 2.2 İndeksleme (ayrı CLI süreci)
+### 2.2 Indexing (separate CLI process)
 
 ```
 scripts/index_photos.py
     │
     ▼
 app/indexer.py: discover()
-    │  dosya mtime + size DB'dekiyle aynı mı?
-    ├── evet ──► atla (gömmeler eksikse yalnızca gömme hesapla)
-    └── hayır
+    │  file mtime + size same as DB?
+    ├── yes ──► skip (only compute embeddings if missing)
+    └── no
            │
-           ├── Pillow: EXIF yönü, boyut, dHash, renk paleti
+           ├── Pillow: EXIF orientation, dimensions, dHash, color palette
            ├── app/vision.py: Ollama /api/chat → JSON → normalize_analysis()
            ├── app/db.py: put_photo() → photos
-           ├── data/thumbs/{id}.jpg üret
+           ├── produce data/thumbs/{id}.jpg
            ├── app/embeddings.py:
-           │      scene metni → vektör
-           │      hook metni  → vektör
+           │      scene text → vector
+           │      hook text  → vector
            └── app/db.py: put_embedding(kind='scene'|'hook')
 ```
 
-### 2.3 Storyboard önbelleği
+### 2.3 Storyboard cache
 
 ```
 matcher.build_for_track(track_key, lines)
     │
-    ├── storyboards tablosunda kayıt var mı?
-    │      signature == güncel imza?
-    │      lines_hash == güncel söz hash'i?
-    │      satır sayısı aynı mı?
-    ├── evet ──► doğrudan döndür (hızlı)
-    └── hayır ──► storyboard() hesapla → put_storyboard()
+    ├── is there a row in storyboards?
+    │      signature == current signature?
+    │      lines_hash == current lyrics hash?
+    │      line count the same?
+    ├── yes ──► return directly (fast)
+    └── no ──► compute storyboard() → put_storyboard()
 ```
 
-Storyboard imzası şunları içerir: fotoğraf sayısı, son fotoğraf id'si, en büyük `indexed_at`, vektör türü sayıları, `MATCHER_VERSION`. **Söz metni hash'i ayrıca kontrol edilir.** Fotoğraf arşivi değişince motor 20 saniyede bir imzayı kontrol eder ve çalan şarkının akışını kendiliğinden tazeler.
+The storyboard signature includes: photo count, last photo id, maximum `indexed_at`, vector counts by kind, and `MATCHER_VERSION`. **The lyric text hash is checked separately.** When the photo archive changes, the engine checks the signature every 20 seconds and refreshes the current track's storyboard automatically.
 
 ---
 
-## 3. Dizin haritası
+## 3. Directory map
 
 ```
 Versekare/
-├─ app/                     Python çekirdeği
+├─ app/                     Python core
 │  ├─ __init__.py
 │  ├─ config.py
 │  ├─ main.py
@@ -125,29 +125,29 @@ Versekare/
 │  ├─ embeddings.py
 │  ├─ indexer.py
 │  └─ matcher.py
-├─ scripts/                 CLI ve tanılama araçları
+├─ scripts/                 CLI and diagnostic tools
 │  ├─ run.py
 │  ├─ index_photos.py
 │  ├─ reembed.py
 │  ├─ make_preview.py
 │  ├─ test_nowplaying.py
 │  └─ test_vlm.py
-├─ wallpaper/               Lively web duvar kağıdı
+├─ wallpaper/               Lively web wallpaper
 │  ├─ index.html
 │  ├─ app.js
 │  ├─ style.css
 │  ├─ LivelyInfo.json
 │  ├─ preview.jpg
 │  └─ thumbnail.jpg
-├─ editor/                  Fotoğraf yerleşim editörü
+├─ editor/                  Photo fit editor
 │  ├─ index.html
 │  ├─ app.js
 │  └─ style.css
-├─ tests/                   Birim testleri
-├─ data/                    Çalışma zamanında oluşur (SQLite + küçük fotoğraflar)
-├─ photos/                  Kullanıcı fotoğraf arşivi (git dışında)
-├─ lyrics/                  Yerel .lrc dosyaları (git dışında)
-├─ logs/                    Çalışma zamanı günlükleri (git dışında)
+├─ tests/                   Unit tests
+├─ data/                    Created at runtime (SQLite + thumbnails)
+├─ photos/                  User photo archive (not in git)
+├─ lyrics/                  Local .lrc files (not in git)
+├─ logs/                    Runtime logs (not in git)
 ├─ config.yaml
 ├─ requirements.txt
 ├─ baslat.bat
@@ -160,254 +160,259 @@ Versekare/
 
 ---
 
-## 4. Dosya dosya harita
+## 4. File-by-file map
 
-### 4.1 `app/` — çekirdek
+### 4.1 `app/` — core
 
-| Dosya | Sorumluluk | Önemli semboller / notlar |
+| File | Responsibility | Important symbols / notes |
 | --- | --- | --- |
-| `app/__init__.py` | Paket kimliği | `__version__ = "0.1.0"` |
-| `app/config.py` | `config.yaml` → dataclass; varsayılanlar; göreli yolları proje köküne göre çözme | `Config`, `PathsConfig`, `ServerConfig`, `LyricsConfig`, `OllamaConfig`, `EmbeddingConfig`, `load_config()`, `_apply()`. `data_dir` otomatik oluşturulur. |
-| `app/main.py` | CLI argümanları, logging, DB + Engine + FastAPI kurulumu, uvicorn | `--config`, `--demo`, `--host`, `--port`, `--log-level`. `create_app()` burada çağrılır. |
-| `app/nowplaying.py` | Windows SMTC oturumunu okur; başlık/sanatçı/albüm/pozisyon/süre/çalan durumu çıkarır | `TrackSnapshot`, `NowPlaying.read()`, `split_artist_album()`, `_lag()`. Apple Music'in "Sanatçı — Albüm" tuhaflığını ayırır. `clean_title()` ile "Official Video" gibi ekleri temizler. |
-| `app/demo.py` | Müzik olmadan arayüz testi için sahte oynatıcı | `DEMO_LRC`, `DemoNowPlaying`. Sabit 84 saniyelik döngü. |
-| `app/engine.py` | Asenkron motor: SMTC yoklaması, pozisyon yumuşatma, söz/fotoğraf görevleri, durum üretimi, yayın | `PositionClock`, `_find_line()`, `Engine.start/stop`, `_tick()`, `_begin_track()`, `_load_lyrics()`, `_schedule_photos()`, `_maybe_refresh_photos()`, `_build_state()`, `_publish()`. `TICK = 0.25`. |
-| `app/lyrics.py` | Yerel `.lrc` arama, SQLite önbelleği, LRCLIB get/search | `LyricsResult`, `LyricsService.get()`, `_find_local()`, `_fetch_lrclib()`, `_pick_record()`. Başarısız aramalar 24 saat önbellekte tutulur. |
-| `app/lrc.py` | LRC ayrıştırıcı | `Line`, `parse_lrc()`. Çoklu zaman damgası, `[offset:]`, satır içi `<mm:ss.xx>` destekler; son satırın `end` değeri `None` olabilir. |
-| `app/peaks.py` | Drop/zirve algılama | `DropDetector`, `AudioPeakWorker`, `Peak`, `repeated_section_starts()`, `ANALYZER_VERSION`. WASAPI loopback'ten RMS/bas oranı/spectral flux çıkarır; şarkı dB ortalamasının üstüne çıkan yükselişi başlangıç, ortalamaya dönüşü/tepeden düşüşü kapanış sayar ve `start`/`end` aralığı üretir. Ses cihazı yoksa sessizce devre dışı kalır. |
-| `app/util.py` | Metin normalizasyonu ve parça anahtarı | `norm()`, `clean_title()`, `track_key()`, `fmt_time()`, `clamp()`. `track_key` = normalize sanatçı + `|` + normalize başlık. |
-| `app/mood.py` | Palet üretimi ve ruh hali yer tutucuları | `palette_from_key()`, `mood_for()`, `idle_mood()`, `photo_palette()`. `energy/brightness/tempo/style` henüz gerçek ses analizi değil; UI yalnızca `palette` kullanır. |
-| `app/state.py` | Bağlı WebSocket istemcilerini tutar ve yayın yapar | `StateHub.add()`, `discard()`, `broadcast()`, `count`. Ölü bağlantıları temizler. |
-| `app/server.py` | FastAPI uygulaması, REST/WS uçları, statik mount'lar, CORS | `create_app()`, `FitRequest`, `BulkFitRequest`. `/wallpaper` ve `/editor` mount edilir; `/` wallpaper'a yönlendirir. |
-| `app/db.py` | SQLite şeması, migration, CRUD, vektör BLOB'ları | `Database`, `_SCHEMA`, `_migrate()`, `put_photo()`, `put_embedding()`, `load_embeddings()`, `set_photos_fit()`, `delete_photos_except()`. WAL + foreign_keys açık; tek bağlantı `RLock` ile korunur. |
-| `app/vision.py` | Ollama VLM çağrısı, JSON çıkarma, analiz normalizasyonu | `PROMPT`, `normalize_analysis()`, `extract_json()`, `_balance_json()`, `VisionModel.analyze()`. Eksik/bozuk JSON'da 2 kez yeniden dener; etiket/imge sayısı çok azsa analizi reddeder. |
-| `app/embeddings.py` | fastembed sarmalayıcı | `Embedder`, `l2_normalize()`. Model tembel yüklenir; boş metin "boş" olarak gömülür. |
-| `app/indexer.py` | Fotoğraf keşfi, VLM analizi, küçük görsel, palet, dHash, gömmeler | `IndexStats`, `photo_text()`, `PhotoIndexer.run()`, `_index_one()`, `_embed_photos()`, `file_signature()`. Artımlı çalışır; her fotoğraftan sonra gömmeyi kaydeder. |
-| `app/matcher.py` | Eşleştirmenin kalbi: vektör yükleme, bağlam, skor, seçim, önbellek | `MATCHER_VERSION = 4`, ağırlık sabitleri, `_tokens()`, `_lexical_score()`, `PhotoMatcher.refresh()`, `scores()`, `storyboard()`, `build_for_track()`, `describe()`. |
+| `app/__init__.py` | Package identity | `__version__ = "0.1.0"` |
+| `app/config.py` | `config.yaml` → dataclasses; defaults; resolving relative paths from the project root | `Config`, `PathsConfig`, `ServerConfig`, `LyricsConfig`, `OllamaConfig`, `EmbeddingConfig`, `load_config()`, `_apply()`. `OllamaConfig.output_language` defaults to `"en"`. `data_dir` is created automatically. |
+| `app/main.py` | CLI arguments, logging, DB + Engine + FastAPI setup, uvicorn | `--config`, `--demo`, `--host`, `--port`, `--log-level`. `create_app()` is called here. |
+| `app/nowplaying.py` | Reads the Windows SMTC session; extracts title/artist/album/position/duration/playing state | `TrackSnapshot`, `NowPlaying.read()`, `split_artist_album()`, `_lag()`. Handles Apple Music's "Artist — Album" quirk. `clean_title()` removes suffixes such as "Official Video". |
+| `app/demo.py` | Fake player for testing the UI without music | `DEMO_LRC`, `DemoNowPlaying`. Fixed 84-second loop. |
+| `app/engine.py` | Async engine: SMTC polling, position smoothing, lyrics/photo tasks, state generation, broadcast | `PositionClock`, `_find_line()`, `Engine.start/stop`, `_tick()`, `_begin_track()`, `_load_lyrics()`, `_schedule_photos()`, `_maybe_refresh_photos()`, `_build_state()`, `_publish()`. `TICK = 0.25`. Photo meta hides both `unknown` and `belirsiz`. |
+| `app/lyrics.py` | Local `.lrc` lookup, SQLite cache, LRCLIB get/search | `LyricsResult`, `LyricsService.get()`, `_find_local()`, `_fetch_lrclib()`, `_pick_record()`. Failed searches are cached for 24 hours. |
+| `app/lrc.py` | LRC parser | `Line`, `parse_lrc()`. Supports multiple timestamps, `[offset:]`, and inline `<mm:ss.xx>` tags; the final line's `end` may be `None`. |
+| `app/peaks.py` | Drop/peak detection | `DropDetector`, `AudioPeakWorker`, `Peak`, `repeated_section_starts()`, `ANALYZER_VERSION`. Extracts RMS/bass ratio/spectral flux from WASAPI loopback; treats a rise above the track's average dB as the start and a return to the average or a fall from the top as the end, producing `start`/`end` intervals. Disabled silently if no audio device is available. |
+| `app/util.py` | Text normalization and track keys | `norm()`, `clean_title()`, `track_key()`, `fmt_time()`, `clamp()`. `track_key` = normalized artist + `|` + normalized title. |
+| `app/mood.py` | Palette generation and mood placeholders | `palette_from_key()`, `mood_for()`, `idle_mood()`, `photo_palette()`. `energy/brightness/tempo/style` are not real audio analysis yet; the UI only uses `palette`. |
+| `app/state.py` | Holds connected WebSocket clients and broadcasts | `StateHub.add()`, `discard()`, `broadcast()`, `count`. Removes dead connections. |
+| `app/server.py` | FastAPI application, REST/WS endpoints, static mounts, CORS | `create_app()`, `FitRequest`, `BulkFitRequest`. Mounts `/wallpaper` and `/editor`; `/` redirects to the wallpaper. |
+| `app/db.py` | SQLite schema, migration, CRUD, vector BLOBs | `Database`, `_SCHEMA`, `_migrate()`, `put_photo()`, `put_embedding()`, `load_embeddings()`, `set_photos_fit()`, `delete_photos_except()`. WAL + foreign_keys enabled; a single connection is protected by `RLock`. |
+| `app/vision.py` | Ollama VLM call, JSON extraction, analysis normalization | `DEFAULT_LANGUAGE`, `LANGUAGE_NAMES`, `FIELD_LABELS`, `FIELD_HINTS`, `MOOD_ALIASES`, `build_prompt()`, `PROMPT`, `normalize_analysis()`, `extract_json()`, `_balance_json()`, `VisionModel.analyze()`. Retries twice on missing/broken JSON; rejects an analysis when both tags and lyric hooks are too sparse. |
+| `app/embeddings.py` | fastembed wrapper | `Embedder`, `l2_normalize()`. Model is loaded lazily; empty text is embedded as `"empty"`. |
+| `app/indexer.py` | Photo discovery, VLM analysis, thumbnail, palette, dHash, embeddings | `IndexStats`, `photo_text()`, `PhotoIndexer.run()`, `_index_one()`, `_embed_photos()`, `file_signature()`. Incremental; saves embeddings after each photo. Accepts `language=` to override `ollama.output_language`. |
+| `app/matcher.py` | The heart of matching: vector loading, context, scoring, selection, cache | `MATCHER_VERSION = 4`, weight constants, `_tokens()`, `_lexical_score()`, `PhotoMatcher.refresh()`, `scores()`, `storyboard()`, `build_for_track()`, `describe()`. Keyword normalization covers Turkish and English. |
 
-### 4.2 `scripts/` — CLI ve tanılama
+### 4.2 `scripts/` — CLI and diagnostics
 
-| Dosya | Sorumluluk | Not |
+| File | Responsibility | Note |
 | --- | --- | --- |
-| `scripts/run.py` | Sunucuyu başlatır | Yalnızca proje kökünü `sys.path`'e ekleyip `app.main.main()` çağırır. |
-| `scripts/index_photos.py` | Fotoğraf indeksleme CLI'ı | `--model`, `--dir`, `--force`, `--limit`, `--no-prune`, `--log-level`. İlerleme ve kalan süre basar; hatayı `logs/index-error.log`'a yazar. |
-| `scripts/reembed.py` | VLM'i tekrar çalıştırmadan yalnızca sahne/imge vektörlerini yeniler | Gömme modeli değişince kullanılır. Sunucu kapalıyken çalıştırılmalı. `_embed_photos()` doğrudan çağrılır. |
-| `scripts/make_preview.py` | Lively için `preview.jpg` + `thumbnail.jpg` üretir | Fotoğraf verilirse onu 1920×1080 kompozisyona yerleştirir; verilmezse markalı gradyan arka plan kullanır. |
-| `scripts/test_nowplaying.py` | SMTC tanılaması | WinRT apartment probe + mevcut oturumun başlık/sanatçı/pozisyon bilgisi. |
-| `scripts/test_vlm.py` | Ollama VLM gecikme/çıktı testi | Eski, daha basit şemayı kullanır; güncel zengin şema için `app/vision.py` esastır. |
+| `scripts/run.py` | Starts the server | Adds the project root to `sys.path` and calls `app.main.main()`. Also syncs the Lively wallpaper copy. |
+| `scripts/index_photos.py` | Photo indexing CLI | `--model`, `--language`, `--dir`, `--force`, `--limit`, `--no-prune`, `--log-level`. Prints progress and ETA; writes failures to `logs/index-error.log`. |
+| `scripts/reembed.py` | Recomputes only scene/hook vectors without rerunning the VLM | Used after changing the embedding model. Run it with the server stopped. Calls `_embed_photos()` directly. |
+| `scripts/make_preview.py` | Produces `preview.jpg` + `thumbnail.jpg` for Lively | Places a supplied photo in a 1920×1080 composition; otherwise uses the branded gradient background. |
+| `scripts/test_nowplaying.py` | SMTC diagnostics | WinRT apartment probe + title/artist/position of the current session. |
+| `scripts/test_vlm.py` | Ollama VLM latency/output test | Reuses `app.vision.build_prompt()` and accepts `--language`; prints timings, thinking, and raw content. |
 
-### 4.3 `wallpaper/` — Lively arayüzü
+### 4.3 `wallpaper/` — Lively UI
 
-| Dosya | Sorumluluk | Not |
+| File | Responsibility | Note |
 | --- | --- | --- |
-| `wallpaper/index.html` | Duvar kağıdı DOM'u | Arka plan katmanları (`photoA/B`, blur, scrim, orb'lar), üst bar, sözler, alt bilgi kartı, fotoğraf notu, bağlantı noktası. |
-| `wallpaper/app.js` | WebSocket bağlantısı, yeniden bağlanma, HTTP polling yedeği, render | `WS_URL` varsayılan `ws://127.0.0.1:8765/ws`; `?ws=` ile değiştirilebilir. `API_ORIGIN` WS URL'inden türetilir ve **http(s)** olmak zorundadır. Fotoğraf çapraz geçişi, `cover/contain`, palet, söz animasyonu, kapak, ilerleme. |
-| `wallpaper/style.css` | Görsel tasarım | CSS değişkenleri `--c1/--c2/--c3` paletten gelir. Ken Burns, orb animasyonları, cam efektli alt kart, küçük ekran ve `prefers-reduced-motion` desteği. |
-| `wallpaper/LivelyInfo.json` | Lively web duvar kağıdı manifesti | `Type: 1`, `FileName: index.html`, `Preview`/`Thumbnail`. |
-| `wallpaper/preview.jpg` / `thumbnail.jpg` | Lively kitaplık görselleri | `scripts/make_preview.py` üretir; fotoğraf vermeden markalı arka planla da çalışır. |
+| `wallpaper/index.html` | Wallpaper DOM | Background layers (`photoA/B`, blur, scrim, orbs), top bar, lyrics, bottom card, photo note, connection dot. UI is English (`lang="en"`). |
+| `wallpaper/app.js` | WebSocket connection, reconnect, HTTP polling fallback, render | `WS_URL` defaults to `ws://127.0.0.1:8765/ws`; can be overridden with `?ws=`. `API_ORIGIN` is derived from the WS URL and **must be http(s)**. Photo crossfade, `cover/contain`, palette, lyric animation, cover, progress. Badges and clock are English; clock uses `en-GB` 24-hour format. |
+| `wallpaper/style.css` | Visual design | CSS variables `--c1/--c2/--c3` come from the palette. Ken Burns, orb animations, glassy bottom card, small-screen and `prefers-reduced-motion` support. |
+| `wallpaper/LivelyInfo.json` | Lively web wallpaper manifest | `Type: 1`, `FileName: index.html`, `Preview`/`Thumbnail`. `Desc` is English. |
+| `wallpaper/preview.jpg` / `thumbnail.jpg` | Lively library images | Produced by `scripts/make_preview.py`; also works with the branded background when no photo is supplied. |
 
-### 4.4 `editor/` — fotoğraf yerleşim editörü
+### 4.4 `editor/` — photo fit editor
 
-| Dosya | Sorumluluk | Not |
+| File | Responsibility | Note |
 | --- | --- | --- |
-| `editor/index.html` | Editör DOM'u | Arama, filtreler, toplu seçim, ızgara, karşılaştırma modalı. |
-| `editor/app.js` | Fotoğraf listesini `/api/photos`'tan çeker; `cover/contain` seçimini kaydeder | Tekil `POST /api/photos/{id}/fit`, toplu `POST /api/photos/fit`. İyimser güncelleme + hata durumunda geri alma. |
-| `editor/style.css` | Editör görünümü | Karanlık tema; kart, modal, karşılaştırma çerçeveleri. |
+| `editor/index.html` | Editor DOM | Search, filters, bulk selection, grid, comparison modal. UI is English (`lang="en"`). |
+| `editor/app.js` | Fetches the photo list from `/api/photos`; saves `cover/contain` | Single `POST /api/photos/{id}/fit`, bulk `POST /api/photos/fit`. Optimistic update + rollback on error. Search uses locale-independent folding, so it works for Turkish and English text. |
+| `editor/style.css` | Editor appearance | Dark theme; cards, modal, comparison frames. |
 
 ### 4.5 `tests/`
 
-| Dosya | Kapsam |
+| File | Coverage |
 | --- | --- |
-| `tests/test_matcher_selector.py` | `MATCHER_VERSION == 4`; kota, kota kapatma, geçmiş kullanım cezası. `scores()` sahte matrisle değiştirilir; vektör modeli yüklenmez. |
-| `tests/test_photo_fit.py` | `fit` varsayılanı `cover`; tekil/toplu güncelleme; geçersiz değer; eski `auto` migrasyonu; olmayan fotoğraf. |
+| `tests/test_matcher_selector.py` | `MATCHER_VERSION == 4`; quota, disabling quota, historical usage penalty. `scores()` is replaced with a fake matrix; the vector model is not loaded. |
+| `tests/test_photo_fit.py` | Default `fit` is `cover`; single/bulk update; invalid value; legacy `auto` migration; missing photo. |
+| `tests/test_peaks.py` | Peak interval detection and selection. |
+| `tests/test_engine_peaks.py` | Engine peak replay/live behavior. |
+| `tests/test_vision.py` | English/Turkish prompt categories, language names, normalization, legacy Turkish aliases, unknown fallbacks, setting inference. |
 
-Çalıştırma:
+Run:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-### 4.6 Kök dosyalar
+### 4.6 Root files
 
-| Dosya | Sorumluluk |
+| File | Responsibility |
 | --- | --- |
-| `config.yaml` | Kullanıcı ayarları. Varsayılanlar `app/config.py` içinde. |
-| `requirements.txt` | Python bağımlılıkları. **Sürüm sabitlenmemiş**; tekrarlanabilir kurulum için pinlenmesi önerilir. `soundcard` ve `scipy` şu an kodda kullanılmıyor (WASAPI/analiz fikirleri için duruyor). |
-| `baslat.bat` | Sunucuyu küçültülmüş pencerede başlatır; çıktıyı `logs/server.log`'a ekler. |
-| `indexle.bat` | İndeksleme CLI'ını çalıştırır; hata olsa bile pencereyi açık tutar. |
-| `duzenle.bat` | `http://127.0.0.1:8765/editor/` adresini varsayılan tarayıcıda açar. |
-| `README.md` | Kullanıcı dokümantasyonu. |
-| `README-DEVELOPER.md` | Bu dosya. |
+| `config.yaml` | User settings. Defaults live in `app/config.py`. Comments are Turkish by project convention. |
+| `requirements.txt` | Python dependencies. **Versions are not pinned**; pinning is recommended for reproducible installs. `soundcard` and `scipy` are currently unused (kept for WASAPI/analysis ideas). |
+| `baslat.bat` | Starts the server in a minimized window; appends output to `logs/server.log`. |
+| `indexle.bat` | Runs the indexing CLI; keeps the window open on errors. |
+| `duzenle.bat` | Opens `http://127.0.0.1:8765/editor/` in the default browser. |
+| `README.md` | User documentation (English). |
+| `README-DEVELOPER.md` | This file. |
 
-### 4.7 Veri ve yedekler
+### 4.7 Data and backups
 
-| Yol | İçerik |
+| Path | Contents |
 | --- | --- |
-| `data/app.db` | Asıl SQLite veritabanı. WAL modunda çalışır; `-wal` ve `-shm` eşlik eder. |
-| `data/thumbs/{id}.jpg` | Duvar kağıdı ve editör için en fazla 1600 px JPEG. |
-| `photos/` | Kullanıcı fotoğraf arşivi; `.gitignore` ile depo dışında tutulur. |
-| `lyrics/` | Yerel `.lrc` dosyaları; `.gitignore` ile depo dışında tutulur. |
-| `logs/` | `server.log`, `index-*.log`, `index-error.log`, Ollama indirme logları. Otomatik rotasyon yok. |
+| `data/app.db` | Main SQLite database. Runs in WAL mode; `-wal` and `-shm` accompany it. |
+| `data/thumbs/{id}.jpg` | JPEG up to 1600 px for the wallpaper and editor. |
+| `photos/` | User photo archive; excluded from the repository by `.gitignore`. |
+| `lyrics/` | Local `.lrc` files; excluded from the repository by `.gitignore`. |
+| `logs/` | `server.log`, `index-*.log`, `index-error.log`, Ollama download logs. No automatic rotation. |
 
 ---
 
-## 5. Başlangıç ve çalışma zamanı akışı
+## 5. Startup and runtime flow
 
-### 5.1 Sunucu açılışı
+### 5.1 Server startup
 
-1. `scripts/run.py` proje kökünü `sys.path`'e ekler.
-2. `app.main.main()` argümanları okur, `load_config()` çağırır.
-3. `Database(cfg.db_path)` şemayı kurar, migration çalıştırır.
-4. `Engine(cfg, db, demo=...)` oluşturulur; `PhotoMatcher` ve `LyricsService` hazırlanır (gömme modeli henüz yüklenmez).
-5. `create_app()` FastAPI uygulamasını ve statik mount'ları kurar.
-6. uvicorn lifespan → `engine.start()` → asenkron `_run()` döngüsü başlar.
-7. İlk WebSocket bağlantısında istemciye mevcut `engine.state` hemen gönderilir.
+1. `scripts/run.py` adds the project root to `sys.path`.
+2. `app.main.main()` reads arguments and calls `load_config()`.
+3. `Database(cfg.db_path)` creates the schema and runs migrations.
+4. `Engine(cfg, db, demo=...)` is created; `PhotoMatcher` and `LyricsService` are prepared (the embedding model is not loaded yet).
+5. `create_app()` sets up the FastAPI application and static mounts.
+6. uvicorn lifespan → `engine.start()` → the async `_run()` loop begins.
+7. On the first WebSocket connection, the current `engine.state` is sent immediately.
 
-### 5.2 Her tick (250 ms)
+### 5.2 Every tick (250 ms)
 
-1. `NowPlaying.read()` → `TrackSnapshot` veya `None`.
-2. `None` ise motor boş duruma döner ve yalnızca durum değiştiyse yayın yapar.
-3. Parça anahtarı değiştiyse `_begin_track()`: eski görevleri iptal eder, sözleri yükler.
-4. `PositionClock.update()` ile pozisyon yumuşatılır.
-5. `_maybe_refresh_photos()` 20 saniyede bir arşiv imzasını kontrol eder.
-6. `_build_state()` satır, önceki/sonraki, fotoğraf, palet ve söz meta verisini üretir.
-7. `_publish()` yalnızca boşta→boşta tekrarını atlar; aksi halde `StateHub.broadcast()`.
+1. `NowPlaying.read()` → `TrackSnapshot` or `None`.
+2. If `None`, the engine returns to the idle state and broadcasts only if the state changed.
+3. If the track key changed, `_begin_track()`: cancels old tasks and loads lyrics.
+4. `PositionClock.update()` smooths the position.
+5. `_maybe_refresh_photos()` checks the archive signature every 20 seconds.
+6. `_build_state()` produces the line, previous/next, photo, palette, and lyrics metadata.
+7. `_publish()` skips only idle→idle repeats; otherwise calls `StateHub.broadcast()`.
 
-### 5.3 Pozisyon yumuşatma
+### 5.3 Position smoothing
 
-`PositionClock`, SMTC'nin seyrek güncellenen pozisyonunu duvar saatiyle ilerletir. Ham pozisyon son değerden 0.2 saniyeden fazla saparsa (seek) taban sıfırlanır. Duraklatma/oynatma geçişinde taban güncellenir; süre varsa pozisyon süreyle sınırlanır. Bu, sözlerin 250 ms'lik tick'lerde akıcı ilerlemesini sağlar.
+`PositionClock` advances SMTC's sparsely updated position using wall-clock time. If the raw position deviates from the last value by more than 0.2 seconds (seek), the base is reset. The base is updated on pause/play transitions; if duration is known, the position is clamped to it. This keeps lyrics moving smoothly across 250 ms ticks.
 
 ---
 
-## 6. Veritabanı
+## 6. Database
 
-SQLite, WAL, `foreign_keys=ON`, tek bağlantı + `threading.RLock`. Şema `app/db.py` içinde tanımlı; `_migrate()` yalnızca ekleme yapar.
+SQLite, WAL, `foreign_keys=ON`, one connection + `threading.RLock`. The schema is defined in `app/db.py`; `_migrate()` only adds things.
 
 ### 6.1 `lyrics_cache`
 
-| Kolon | Tip | Not |
+| Column | Type | Note |
 | --- | --- | --- |
 | `track_key` | TEXT PK | `norm(artist)|norm(clean_title(title))` |
-| `text` | TEXT | LRC veya düz söz |
+| `text` | TEXT | LRC or plain lyrics |
 | `source` | TEXT | `local:...`, `lrclib`, `lrclib-plain` |
 | `synced` | INTEGER | 1/0 |
 | `found` | INTEGER | 1/0 |
-| `fetched_at` | REAL | Unix zaman; başarısız aramalar 24 saat tutulur |
+| `fetched_at` | REAL | Unix time; failed searches are kept for 24 hours |
 
 ### 6.2 `photos`
 
-| Kolon | Tip | Not |
+| Column | Type | Note |
 | --- | --- | --- |
-| `id` | INTEGER PK | AUTOINCREMENT; silinen kayıtlardan sonra boşluk olabilir |
-| `path` | TEXT UNIQUE | Tam dosya yolu |
-| `mtime`, `size` | REAL, INTEGER | Artımlı indeksleme anahtarı |
-| `width`, `height` | INTEGER | EXIF yönü düzeltilmiş boyut |
-| `caption` | TEXT | Kısa özet |
-| `description` | TEXT | Ayrıntılı sahne betimlemesi |
-| `subjects`, `actions` | TEXT (JSON) | Kişi/nesne ve eylem listeleri |
-| `place`, `time_of_day`, `weather`, `season`, `light` | TEXT | Sahne meta verisi |
-| `colors` | TEXT (JSON) | VLM'in saydığı baskın renk adları |
-| `symbols` | TEXT (JSON) | Temalar |
-| `lyric_hooks` | TEXT (JSON) | Sözlerde geçebilecek somut imgeler |
-| `tags` | TEXT (JSON) | Anahtar kelimeler |
-| `palette` | TEXT (JSON) | Dosyadan çıkarılan `#rrggbb` paleti |
-| `mood` | TEXT (JSON) | Ruh hali sıfatları |
-| `setting` | TEXT | `deniz/şehir/doğa/ev/gece/gündüz/insan/soyut/diğer` |
-| `phash` | TEXT | 64-bit dHash; şu an yalnızca saklanıyor, tekrar tespitinde kullanılmıyor |
-| `indexed_at` | REAL | Başarılı indeksleme zamanı |
-| `fit` | TEXT | `cover` (varsayılan) / `contain`; eski `auto` migration'da `cover` olur |
-| `error` | TEXT | Başarısız analiz nedeni; doluysa fotoğraf eşleştirmeye alınmaz |
+| `id` | INTEGER PK | AUTOINCREMENT; gaps may appear after deletions |
+| `path` | TEXT UNIQUE | Absolute file path |
+| `mtime`, `size` | REAL, INTEGER | Incremental indexing key |
+| `width`, `height` | INTEGER | Dimensions after EXIF orientation correction |
+| `caption` | TEXT | Short summary |
+| `description` | TEXT | Detailed scene description |
+| `subjects`, `actions` | TEXT (JSON) | People/object and action lists |
+| `place`, `time_of_day`, `weather`, `season`, `light` | TEXT | Scene metadata |
+| `colors` | TEXT (JSON) | Dominant color names reported by the VLM |
+| `symbols` | TEXT (JSON) | Themes |
+| `lyric_hooks` | TEXT (JSON) | Concrete images that could appear in lyrics |
+| `tags` | TEXT (JSON) | Keywords |
+| `palette` | TEXT (JSON) | `#rrggbb` palette extracted from the file |
+| `mood` | TEXT (JSON) | Mood adjectives |
+| `setting` | TEXT | `sea/city/nature/home/night/day/people/abstract/other`, or Turkish equivalents for `output_language: "tr"` |
+| `phash` | TEXT | 64-bit dHash; currently stored only, not used for duplicate detection |
+| `indexed_at` | REAL | Successful indexing time |
+| `fit` | TEXT | `cover` (default) / `contain`; legacy `auto` becomes `cover` during migration |
+| `error` | TEXT | Reason analysis failed; non-empty photos are excluded from matching |
+
+Text columns (`caption`, `description`, tags, hooks, etc.) are written in the VLM output language. With the default `output_language: "en"` they are English. For `"en"` and `"tr"`, categorical fields are localized too; for other languages, categorical fields remain English while free text uses the selected language. Existing rows keep their original language until reindexed.
 
 ### 6.3 `photo_embeddings`
 
-| Kolon | Tip | Not |
+| Column | Type | Note |
 | --- | --- | --- |
 | `photo_id` | INTEGER FK | `photos.id`, `ON DELETE CASCADE` |
-| `kind` | TEXT | `scene` veya `hook` |
-| `dim` | INTEGER | Vektör boyutu (şu an 768) |
+| `kind` | TEXT | `scene` or `hook` |
+| `dim` | INTEGER | Vector dimension (currently 768) |
 | `vector` | BLOB | `array('f')` little-endian float32 |
 
-Birincil anahtar `(photo_id, kind)`. Eski tek vektörlü şema `_migrate()` sırasında `scene` olarak taşınır; `hook` sonradan indekslenir. `embedding_ready_ids(("scene","hook"))` iki türün de var olduğu fotoğrafları döndürür.
+Primary key is `(photo_id, kind)`. The old single-vector schema is migrated to `scene` during `_migrate()`; `hook` is indexed later. `embedding_ready_ids(("scene","hook"))` returns photos for which both kinds exist.
 
 ### 6.4 `storyboards`
 
-| Kolon | Tip | Not |
+| Column | Type | Note |
 | --- | --- | --- |
-| `track_key` | TEXT PK | Parça anahtarı |
+| `track_key` | TEXT PK | Track key |
 | `payload` | TEXT (JSON) | `{signature, lines_hash, lines}` |
-| `created_at` | REAL | Unix zaman |
+| `created_at` | REAL | Unix time |
 
-`payload.signature`, `matcher._signature_payload()` çıktısıdır; `payload.lines`, satır başına `{line, photo_id, score, hold}` içerir. `hold=True` enstrümantal/boş satırlarda önceki fotoğrafın korunduğunu belirtir.
+`payload.signature` is the output of `matcher._signature_payload()`; `payload.lines` contains `{line, photo_id, score, hold}` per line. `hold=True` means an instrumental/empty line keeps the previous photo.
 
 ### 6.5 `track_analysis`
 
-| Kolon | Tip | Not |
+| Column | Type | Note |
 | --- | --- | --- |
-| `track_key` | TEXT PK | Parça anahtarı |
-| `analyzer_version` | INTEGER | `ANALYZER_VERSION`; sürüm değişince önbellek yok sayılır |
-| `duration` | REAL | Parça süresi |
-| `peaks` | TEXT (JSON) | `[{"at": 32.4, "end": 38.6, "score": 0.91, "kind": "drop"}]` — `at` zirve başlangıcı, `end` kapanışı |
-| `created_at` | REAL | Unix zaman |
+| `track_key` | TEXT PK | Track key |
+| `analyzer_version` | INTEGER | `ANALYZER_VERSION`; cache is ignored when the version changes |
+| `duration` | REAL | Track duration |
+| `peaks` | TEXT (JSON) | `[{"at": 32.4, "end": 38.6, "score": 0.91, "kind": "drop"}]` — `at` is the peak start, `end` the close |
+| `created_at` | REAL | Unix time |
 
-İlk çalımda canlı algılanan zirve aralıkları burada birikir; sonraki çalımlarda aralık süresiyle tam zamanında tetiklenir.
+On the first play, live-detected peak intervals accumulate here; on later plays they fire exactly on time using the interval duration.
 
-### 6.6 Yedekleme
+### 6.6 Backup
 
-WAL modunda tutarlı kopya için:
+For a consistent copy in WAL mode:
 
-1. Sunucuyu ve indekslemeyi durdur.
-2. `app.db`, `app.db-wal`, `app.db-shm` dosyalarını birlikte kopyala.
-3. Alternatif: `sqlite3 data/app.db ".backup data/app.db.bak"`.
+1. Stop the server and indexing.
+2. Copy `app.db`, `app.db-wal`, and `app.db-shm` together.
+3. Alternative: `sqlite3 data/app.db ".backup data/app.db.bak"`.
 
-Yalnızca `app.db` kopyalamak, WAL'deki son işlemleri kaçırabilir.
+Copying only `app.db` can miss the latest transactions in the WAL.
 
 ---
 
-## 7. Eşleştirme algoritması (`app/matcher.py`)
+## 7. Matching algorithm (`app/matcher.py`)
 
-### 7.1 Sabitler
+### 7.1 Constants
 
-| Sabit | Değer | Anlam |
+| Constant | Value | Meaning |
 | --- | --- | --- |
-| `SCENE_WEIGHT` | 0.55 | Sahne/atmosfer vektörünün ağırlığı |
-| `HOOK_WEIGHT` | 0.45 | İmge/söz kancası vektörünün ağırlığı |
-| `LEXICAL_WEIGHT` | 0.28 | Kelime örtüşmesinin ek ağırlığı |
-| `NEIGHBOR_WEIGHT` | 0.40 | Önceki/sonraki satırın bağlama katkısı |
-| `THEME_WEIGHT` | 0.20 | Şarkının tamamının tema katkısı |
-| `MAX_USES_PER_PHOTO` | 2 | Bir fotoğrafın şarkı başına en fazla kullanımı |
-| `USAGE_PENALTY` | 0.08 | Her kullanımda artan ceza |
-| `REUSE_WINDOW` | 8 | Son kaç satırın tekrarı cezalandırılır |
-| `REUSE_PENALTY` | 0.18 | Tekrar cezasının tabanı |
-| `HISTORY_TRACKS` | 3 | Şarkılar arası geçmiş penceresi |
-| `HISTORY_WEIGHT` | 0.5 | Geçmiş kullanım cezası çarpanı |
-| `HISTORY_CAP` | 2 | Geçmişte sayılacak en fazla kullanım |
-| `MATCHER_VERSION` | 4 | Önbellek/uyumluluk sürümü |
+| `SCENE_WEIGHT` | 0.55 | Weight of the scene/atmosphere vector |
+| `HOOK_WEIGHT` | 0.45 | Weight of the image/lyric-hook vector |
+| `LEXICAL_WEIGHT` | 0.28 | Additional weight for keyword overlap |
+| `NEIGHBOR_WEIGHT` | 0.40 | Contribution of the previous/next line to context |
+| `THEME_WEIGHT` | 0.20 | Contribution of the whole track's theme |
+| `MAX_USES_PER_PHOTO` | 2 | Maximum uses of one photo per track |
+| `USAGE_PENALTY` | 0.08 | Penalty added per use |
+| `REUSE_WINDOW` | 8 | How many recent lines are penalized for reuse |
+| `REUSE_PENALTY` | 0.18 | Base reuse penalty |
+| `HISTORY_TRACKS` | 3 | Cross-track history window |
+| `HISTORY_WEIGHT` | 0.5 | Historical usage penalty multiplier |
+| `HISTORY_CAP` | 2 | Maximum historical uses counted |
+| `MATCHER_VERSION` | 4 | Cache/compatibility version |
 
-### 7.2 Fotoğraf temsili
+### 7.2 Photo representation
 
 `app/indexer.py: photo_text(row, kind)`:
 
-- **scene:** `description` (yoksa caption) + `place` + `time_of_day` + `weather` + `season` + `light` + `subjects` + `actions` + `colors` + `mood` + `setting`.
+- **scene:** `description` (or caption if missing) + `place` + `time_of_day` + `weather` + `season` + `light` + `subjects` + `actions` + `colors` + `mood` + `setting`.
 - **hook:** `caption` + `lyric_hooks` + `symbols` + `tags` + `mood`.
 
-Metinler `. ` ile birleştirilir, tekrarlar ayıklanır. Gömme modeli `paraphrase-multilingual-mpnet-base-v2` (768 boyut).
+Texts are joined with `. `, duplicates removed. The embedding model is `paraphrase-multilingual-mpnet-base-v2` (768 dimensions).
 
-### 7.3 Söz satırı bağlamı
+### 7.3 Lyric line context
 
 `_context_vectors(texts)`:
 
 ```
 raw = L2(embed(texts))
-theme = L2(mean(raw[boş olmayan satırlar]))
+theme = L2(mean(raw[non-empty lines]))
 v_i = L2( 2.0*raw_i
-        + 0.40*raw_{i-1} (varsa)
-        + 0.40*raw_{i+1} (varsa)
+        + 0.40*raw_{i-1} (if any)
+        + 0.40*raw_{i+1} (if any)
         + 0.20*theme )
 ```
 
-Bu, tek satırın belirsizliğini azaltır; ancak `THEME_WEIGHT` çok yükselirse bütün satırlar şarkının ortalamasına yaklaşır ve tek bir "genel" fotoğraf kazanır. Bu yüzden değerler ölçülü tutulmuştur.
+This reduces the ambiguity of a single line; however, if `THEME_WEIGHT` is too high, all lines move closer to the track average and one "generic" photo wins. The values are therefore kept moderate.
 
-### 7.4 Skor
+### 7.4 Score
 
 ```
 score(line, photo) =
@@ -416,132 +421,146 @@ score(line, photo) =
   + 0.28 * lexical_score(line, photo_keywords)
 ```
 
-`lexical_score`, satırdaki anlamlı token'ların fotoğrafın `lyric_hooks`, `symbols`, `tags`, `subjects`, `actions`, `colors`, mekân/zaman/hava, `mood`, `light`, caption ve description alanlarından üretilen ağırlıklı anahtar kelime sözlüğüyle örtüşme oranıdır. Türkçe için:
+`lexical_score` is the overlap ratio between meaningful tokens in the line and a weighted keyword dictionary built from the photo's `lyric_hooks`, `symbols`, `tags`, `subjects`, `actions`, `colors`, place/time/weather, `mood`, `light`, caption, and description.
 
-- `_fold()`: casefold + Türkçe karakter katlama + NFKD diakritik temizliği.
-- `_stem()`: yaygın çekim eklerini (ler/lar, nin, da/de, dan/den, ...) iki geçişte kırpar.
-- `_STOPWORDS`: Türkçe ve İngilizce işlev kelimeleri.
-- `_similar()`: 4+ harfli token'larda önek eşleşmesi.
+Normalization details:
 
-Bu heuristiktir; gerçek bir morfolojik analiz değildir. "evlerden" gibi zincirlerde bazen fazla kırpabilir.
+- `_fold()`: casefold + Turkish character folding + NFKD diacritic cleanup.
+- `_stem()`: strips common Turkish inflection suffixes (ler/lar, nin, da/de, dan/den, ...) in two passes.
+- `_STOPWORDS`: Turkish and English function words.
+- `_similar()`: prefix matching for tokens of 4+ letters.
 
-### 7.5 Seçim
+This is a heuristic, not real morphological analysis. It can over-strip chains such as "evlerden". English is handled without stemming; the lexical boost is mainly useful for Turkish and English, while cross-language matching comes from the multilingual embeddings.
 
-`storyboard(lines)` her satır için `argmax` yapar, ancak:
+### 7.5 Selection
 
-1. `usage` vektörü fotoğraf başına kullanımı tutar; skordan `0.08 * usage` düşülür.
-2. `max_uses=2`; kullanım sınırına ulaşan fotoğraflar (hepsi değilse) `-inf` yapılır.
-3. Son 8 seçimde kullanılan fotoğraflara, yakınlığa göre azalan `0.18` ceza uygulanır.
-4. `initial_usage` ile son 3 şarkının kullanımı `min(count,2)*0.5` olarak başlangıç cezasına eklenir.
-5. Boş satırlarda yeni seçim yapılmaz; önceki fotoğraf `hold=True` ile korunur.
+`storyboard(lines)` takes an `argmax` for each line, but:
 
-Bu açgözlü (greedy) bir seçimdir; global optimum değildir. Şarkı içi tekrarı ve tek fotoğrafın domine etmesini engeller, fakat "chorus'ta aynı fotoğraf" gibi yapısal tutarlılığı modellemez.
+1. The `usage` vector tracks uses per photo; `0.08 * usage` is subtracted from the score.
+2. `max_uses=2`; photos that reach the usage limit are set to `-inf` (unless all are blocked).
+3. Photos used in the last 8 selections receive a `0.18` penalty that decreases with distance.
+4. `initial_usage` adds usage from the last 3 tracks as `min(count,2)*0.5` to the starting penalty.
+5. Empty lines do not make a new selection; the previous photo is kept with `hold=True`.
 
-### 7.6 Önbellek ve geçersizleştirme
+This is a greedy selection, not a global optimum. It prevents in-track repetition and domination by one photo, but does not model structural consistency such as "the same photo in the chorus".
 
-`_signature_payload()` şunları döndürür:
+### 7.6 Cache and invalidation
+
+`_signature_payload()` returns:
 
 ```
 {
-  count: hatalı olmayan fotoğraf sayısı,
-  ts: MAX(indexed_at) (3 ondalık),
+  count: number of photos without errors,
+  ts: MAX(indexed_at) (3 decimals),
   last: MAX(id),
   vectors: {scene: N, hook: N},
   algo: MATCHER_VERSION
 }
 ```
 
-`build_for_track()` önbelleği `signature` + `lines_hash` + satır sayısıyla doğrular. **Dikkat:** imza embedding modelini veya vektör boyutunu içermez. Model değiştirip `reembed.py` çalıştırırsan `count/ts/last/vectors` aynı kalabilir; bu yüzden `MATCHER_VERSION`'ı artırmadan eski storyboard'lar geçersizleşmez. Ayrıntı için bölüm 12.
+`build_for_track()` validates the cache with `signature` + `lines_hash` + line count. **Note:** the signature does not include the embedding model or vector dimension. If you change the model and run `reembed.py`, `count/ts/last/vectors` can stay the same; old storyboards are not invalidated unless you bump `MATCHER_VERSION`. See section 12 for details.
 
 ---
 
-## 8. VLM indeksleme (`app/vision.py` + `app/indexer.py`)
+## 8. VLM indexing (`app/vision.py` + `app/indexer.py`)
 
-### 8.1 Prompt şeması
+### 8.1 Prompt schema and language
 
-`PROMPT` şu alanları ister: `caption`, `description`, `subjects`, `actions`, `place`, `time_of_day`, `weather`, `season`, `light`, `colors`, `symbols`, `lyric_hooks`, `tags`, `mood`, `setting`.
+`build_prompt(language)` requests: `caption`, `description`, `subjects`, `actions`, `place`, `time_of_day`, `weather`, `season`, `light`, `colors`, `symbols`, `lyric_hooks`, `tags`, `mood`, `setting`.
 
-Kurallar:
+Rules:
 
-- kimlik tahmini yok, görünmeyen detay uydurma yok,
-- kişiler arası mesafe/etkileşim betimlenir,
-- `lyric_hooks` somut ve aranabilir imgelerden oluşur,
-- tüm metinler Türkçe,
-- yalnızca JSON döner,
-- emin olunmayan alanlarda `"belirsiz"` kullanılır.
+- no identity guesses, no details that are not visible,
+- describe distance/interaction between people,
+- `lyric_hooks` should be concrete, searchable images,
+- free-text fields and list items use the selected output language,
+- return JSON only,
+- use the "unknown"/"other" value (localized for English/Turkish) when unsure.
 
-### 8.2 Çağrı
+Language behavior:
+
+- `ollama.output_language` defaults to `"en"`.
+- `"en"` and `"tr"` localize **both** free-text fields and the categorical values `time_of_day`, `weather`, `season`, `setting`, plus the known `mood` vocabulary.
+- Other codes or names (e.g. `"de"`, `"Japanese"`) localize free-text fields but keep categorical values in English so matching and the editor remain stable.
+- `scripts/index_photos.py --language ...` and `scripts/test_vlm.py --language ...` override the config for one run.
+
+The module-level `PROMPT = build_prompt(DEFAULT_LANGUAGE)` remains for compatibility; `VisionModel.analyze()` calls `build_prompt(self.language)` per request.
+
+### 8.2 Call
 
 `VisionModel.analyze()`:
 
-- Görseli `ImageOps.exif_transpose` ile yönlendirir, `max_image_px=768` boyutuna küçültür, JPEG quality 84 ile base64 yapar.
+- Orients the image with `ImageOps.exif_transpose`, resizes it to `max_image_px=768`, and base64-encodes it as JPEG quality 84.
 - Ollama `/api/chat`; `format: "json"`, `stream: false`, `think: false`.
 - `temperature=0.2`, `top_p=0.9`, `num_ctx=4096`, `num_predict=900`.
-- HTTP zaman aşımı 300 sn; toplam 3 deneme (2 retry).
-- Yanıt `extract_json()` ile ham metin, ```json fence```, dengelenmiş JSON ve `thinking` alanlarından çıkarılır.
-- `normalize_analysis()` eksik alanları alias'larla doldurur, listeleri sınırlar, `mood`'u sözlükle eşler, `setting`'i metinden çıkarır.
-- Etiket ve `lyric_hooks` ikisi de 4'ten azsa sonuç reddedilir.
+- HTTP timeout 300 s; 3 attempts total (2 retries).
+- The response is extracted with `extract_json()` from raw text, ```json fences```, balanced JSON, and the `thinking` field.
+- `normalize_analysis(data, language)` fills missing fields via aliases, limits lists, maps `mood` through the vocabulary, and infers `setting` from text.
+- If both tags and `lyric_hooks` have fewer than 4 items, the result is rejected.
 
-### 8.3 Normalizasyon detayları
+### 8.3 Normalization details
 
-- `_string_list`: string, liste veya virgül/noktalı virgülle ayrılmış metni temizler; en fazla belirtilen sayıda öğe döndürür.
-- `_choice`: izinli değerler + ipuçları + alt dize eşleşmesi.
-- `mood`: yalnızca `MOOD_LEXICON` içindeki 17 sıfat; alias'lar (`aşk → romantik`, `hüzün → hüzünlü`, ...).
-- `setting`: doğrudan değer yoksa mekân/açıklama/etiketlerden çıkarım.
-- `caption` boşsa `description`'ın ilk cümlesi; `description` boşsa caption.
-- `colors` VLM'in renk adlarıdır; gerçek `palette` dosyadan ayrıca çıkarılır.
+- `_string_list`: cleans a string, list, or comma/semicolon-separated text; returns at most the requested number of items.
+- `_canonical`: exact label match → hints (`FIELD_HINTS`) → substring label match.
+- `mood`: 17 known adjectives in `FIELD_LABELS["mood"]`; aliases (`love → romantic`, `sadness → sad`, ...). English/Turkish outputs are localized; unknown free-form mood words are preserved.
+- `setting`: inferred from place/description/tags/subjects when no direct value is present.
+- `caption` falls back to the first sentence of `description`; `description` falls back to the caption.
+- Last-resort caption is `"Photo"` (English) or `"Fotoğraf"` (Turkish).
+- `colors` are the VLM's color names; the actual `palette` is extracted separately from the file.
 
-### 8.4 Dosya işleme
+### 8.4 File processing
 
 `PhotoIndexer._index_one()`:
 
-1. Pillow ile açar, EXIF yönünü düzeltir, RGB'ye çevirir.
-2. `width/height`, 64-bit dHash (`_dhash`), 4 renkli medyan-kesim paleti (`_palette`).
-3. VLM analizi.
-4. `db.put_photo(...)` ile tüm zengin alanları yazar.
-5. `data/thumbs/{id}.jpg` üretir (en fazla 1600 px, JPEG 84).
-6. `_embed_photos([id])` ile scene + hook vektörlerini hesaplar ve kaydeder.
+1. Open with Pillow, fix EXIF orientation, convert to RGB.
+2. `width/height`, 64-bit dHash (`_dhash`), 4-color median-cut palette (`_palette`).
+3. VLM analysis (using `self.vision.language`).
+4. Write all rich fields with `db.put_photo(...)`.
+5. Produce `data/thumbs/{id}.jpg` (up to 1600 px, JPEG 84).
+6. Compute and save scene + hook vectors with `_embed_photos([id])`.
 
-`run()` artımlıdır; `photo_is_current()` mtime + size kontrolü yapar. `error` doluysa yeniden dener. Gömmeler eksikse yalnızca gömme hesaplanır. İşlem sonunda `prune=True` ise klasörde olmayan kayıtlar silinir.
+`run()` is incremental; `photo_is_current()` checks mtime + size. If `error` is set, it retries. If embeddings are missing, only embeddings are computed. At the end, if `prune=True`, records not present in the folder are deleted.
 
-### 8.5 Bilinen indeksleme tuzakları
+### 8.5 Known indexing traps
 
-- **`--limit` + varsayılan prune:** `run()` önce dosya listesini `limit` kadar keser, sonra `delete_photos_except(files)` çağırır. Bu, limit dışındaki fotoğrafların DB kayıtlarını siler. `--limit` veya `--dir` kullanırken **`--no-prune`** verilmelidir. Bu davranış mevcut kodda böyledir; dokümantasyon uyarısıdır.
-- **`--dir` + prune:** Aynı nedenle farklı klasörle deneme yaparken ana arşivin kayıtlarını silmemek için `--no-prune`.
-- **Büyük görseller:** 89 MB / 63 MB PNG'lerde Pillow `DecompressionBombWarning` verebilir; tam çözünürlüklü açma belleği zorlar. `max_image_px` yalnızca VLM'e giden kopyayı küçültür; orijinal yine açılır.
-- **Yarım kalan JSON:** `num_predict` yetersizse JSON kesilir; `extract_json` dengeli parçayı kurtarmaya çalışır, olmazsa retry yapılır.
-- **Model değişimi:** VLM modeli değişince eski zengin alanlar yeni modelin kalitesini yansıtmaz; `--force` gerekir.
+- **`--limit` + default prune:** `run()` first truncates the file list to `limit`, then calls `delete_photos_except(files)`. This deletes DB records for photos outside the limit. Always pass **`--no-prune`** when using `--limit` or `--dir`. This is current behavior; the warning is documentation, not a code fix.
+- **`--dir` + prune:** For the same reason, use `--no-prune` when trying a different folder so the main archive is not deleted.
+- **Large images:** 89 MB / 63 MB PNGs can trigger Pillow `DecompressionBombWarning`; full-resolution decoding stresses memory. `max_image_px` only shrinks the copy sent to the VLM; the original is still opened.
+- **Truncated JSON:** If `num_predict` is too low, JSON is cut off; `extract_json` tries to recover a balanced fragment, otherwise a retry is made.
+- **Model change:** When the VLM model changes, old rich fields do not reflect the new model's quality; `--force` is required.
+- **Language change:** Existing analyses are not rewritten automatically. After changing `ollama.output_language`, run `scripts/index_photos.py --force` to replace old-language captions/tags with the new language. The storyboard signature changes because reindexing updates `indexed_at`, so storyboards are recomputed. If you only change the config and do not reindex, photos keep their old language.
+- **One-off language run:** `scripts/index_photos.py --language tr --force` reindexes in Turkish without changing `config.yaml`. Subsequent runs use the config language again; reindex once more if you want them consistent.
 
 ---
 
-## 9. API ve WebSocket sözleşmesi
+## 9. API and WebSocket contract
 
 ### 9.1 REST
 
-| Yöntem | Yol | Gövde / parametre | Yanıt |
+| Method | Path | Body / parameters | Response |
 | --- | --- | --- | --- |
 | GET | `/health` | — | `{"ok":true,"clients":N,"demo":bool}` |
-| GET | `/api/state` | — | Son durum JSON'u |
+| GET | `/api/state` | — | Current state JSON |
 | GET | `/api/photos` | — | `{"count","indexed","failed","photos":[...]}` |
-| GET | `/photos/{id}` | — | JPEG (thumb varsa thumb, yoksa orijinal) |
+| GET | `/photos/{id}` | — | JPEG (thumbnail if available, otherwise original) |
 | POST | `/api/photos/{id}/fit` | `{"fit":"cover"|"contain"}` | `{"ok":true,"id","fit"}` |
 | POST | `/api/photos/fit` | `{"ids":[1,2],"fit":"contain"}` | `{"ok":true,"updated":N,"fit"}` |
-| GET | `/wallpaper/` | — | Statik duvar kağıdı |
-| GET | `/editor/` | — | Statik editör |
-| GET | `/` | — | `/wallpaper/` yönlendirmesi |
-| WS | `/ws` | — | Durum akışı |
+| GET | `/wallpaper/` | — | Static wallpaper |
+| GET | `/editor/` | — | Static editor |
+| GET | `/` | — | Redirect to `/wallpaper/` |
+| WS | `/ws` | — | State stream |
 
-`/api/photos` öğesi: `id, name, caption, description, place, time_of_day, weather, season, light, setting, colors[], subjects[], actions[], symbols[], lyric_hooks[], tags[], mood[], fit, error`. `fit` DB'de boşsa `"auto"` döner; frontend `auto`'yu `cover`'a normalize eder. Yeni kayıtlarda migration sayesinde `cover` beklenir.
+`/api/photos` item: `id, name, caption, description, place, time_of_day, weather, season, light, setting, colors[], subjects[], actions[], symbols[], lyric_hooks[], tags[], mood[], fit, error`. If `fit` is empty in the DB, the API returns `"auto"`; the frontend normalizes `auto` to `cover`. New records are expected to be `cover` thanks to migration.
 
-### 9.2 WebSocket davranışı
+### 9.2 WebSocket behavior
 
-- Sunucu bağlantı kabul edince `engine.state`ı hemen gönderir.
-- İstemci periyodik olarak boş metin gönderebilir; sunucu `receive_text()` ile yutar (keepalive).
-- Motor her tick'te durum üretir; `_publish()` yalnızca boşta→boşta tekrarını atlar. Yani çalarken saniyede 4 mesaj gidebilir.
-- İstemci bağlantı koparsa 400 ms'den başlayıp 8 saniyeye kadar artan backoff ile yeniden bağlanır; bu sırada 700 ms'lik HTTP polling devreye girer.
-- `wallpaper/app.js` içinde `?ws=ws://...` ve `?state=http://...` ile test için adres değiştirilebilir.
+- When a client connects, the server immediately sends `engine.state`.
+- The client may periodically send an empty text message; the server swallows it with `receive_text()` (keepalive).
+- The engine produces state on every tick; `_publish()` only skips idle→idle repeats. While playing, up to 4 messages per second can be sent.
+- If the client disconnects, it reconnects with backoff starting at 400 ms and growing to 8 seconds; during this time, 700 ms HTTP polling takes over.
+- In `wallpaper/app.js`, `?ws=ws://...` and `?state=http://...` can override addresses for testing.
 
-### 9.3 Durum örneği
+### 9.3 Example state
 
 ```json
 {
@@ -578,54 +597,56 @@ Kurallar:
   "photo": {
     "id": 27,
     "url": "/photos/27",
-    "caption": "İki karakter gece gökyüzünde sessiz bir terasda duruyor.",
-    "meta": "teras · gece",
+    "caption": "Two figures stand on a quiet terrace under the night sky.",
+    "meta": "terrace · night",
     "fit": "cover",
     "score": 0.5041
   }
 }
 ```
 
-Boşta: `track=null`, `line=null`, `photo=null`, `mood.source="idle"`, `lyrics.status="idle"`.
+Idle: `track=null`, `line=null`, `photo=null`, `mood.source="idle"`, `lyrics.status="idle"`.
 
 ---
 
-## 10. Arayüzler
+## 10. Interfaces
 
-### 10.1 Duvar kağıdı (`wallpaper/`)
+### 10.1 Wallpaper (`wallpaper/`)
 
-- `app.js` tek bir `render(state)` fonksiyonuyla DOM'u günceller.
-- Fotoğraf katmanı iki `<img>` (`photoA`, `photoB`) arasında çapraz geçiş yapar; yeni görsel `Image` ile önceden yüklenir, yüklenince hedefe atanır.
-- `cover` modunda `object-fit: cover`, `contain` modunda `object-fit: contain` + aynı fotoğrafın bulanık arka planı kullanılır.
-- `mood.palette` üç CSS değişkenine yazılır; söz gölgesi, orb'lar, ilerleme çubuğu bu renkleri kullanır.
-- Fotoğraf `caption` ve `meta`, sağ altta küçük bir not olarak gösterilir.
-- Alt karttaki kapak, **albüm kapağı değil** seçili fotoğrafın küçük görüntüsüdür.
-- `prefers-reduced-motion` orb ve söz animasyonlarını kapatır.
+- `app.js` updates the DOM through a single `render(state)` function.
+- The photo layer crossfades between two `<img>` elements (`photoA`, `photoB`); the new image is preloaded with `Image` and assigned when loaded.
+- `cover` mode uses `object-fit: cover`; `contain` mode uses `object-fit: contain` plus a blurred background of the same photo.
+- `mood.palette` is written to three CSS variables; lyric shadow, orbs, and the progress bar use these colors.
+- The photo `caption` and `meta` are shown as a small note in the bottom-right.
+- The cover in the bottom card is **not album art**; it is a thumbnail of the selected photo.
+- UI text is English: idle state, badges (`live`, `paused`, `finding lyrics`, `plain lyrics`, `no lyrics`, `offline`), connection tooltip, and the `en-GB` 24-hour clock.
+- `prefers-reduced-motion` disables orb and lyric animations.
 
-### 10.2 Editör (`editor/`)
+### 10.2 Editor (`editor/`)
 
-- `GET /api/photos` ile tüm fotoğrafları yükler.
-- Arama; ad, caption, description, mekân, zaman, hava, setting, tags, hooks, subjects üzerinde Türkçe locale ile çalışır.
-- Filtreler: tümü / cover / contain.
-- Tekil kaydetme iyimserdir: arayüz hemen güncellenir, istek başarısızsa eski değere döner.
-- Toplu kaydetme `POST /api/photos/fit`; seçim temizlenir.
-- Karşılaştırma modalı aynı görselin cover ve contain hâlini yan yana gösterir.
-- Editörün çalışması için sunucunun açık olması gerekir; statik dosyalar `/editor` mount'undan gelir.
+- Loads all photos with `GET /api/photos`.
+- Search works over name, caption, description, place, time, weather, setting, tags, hooks, and subjects using locale-independent folding (supports Turkish characters).
+- Filters: all / cover / contain.
+- Single saves are optimistic: the UI updates immediately and rolls back on failure.
+- Bulk save uses `POST /api/photos/fit`; selection is cleared afterward.
+- The comparison modal shows cover and contain versions of the same image side by side.
+- The editor requires the server; static files are served from the `/editor` mount.
+- All labels, summaries, toasts, and aria text are English.
 
-### 10.3 Lively manifesti
+### 10.3 Lively manifest
 
 `wallpaper/LivelyInfo.json`:
 
 - `Type: 1` = web wallpaper.
 - `FileName: index.html`.
-- `Preview` ve `Thumbnail` Lively kitaplığında görünür.
-- Lively, dosyaları kendi yerel HTTP sunucusundan açar; bu nedenle JS'deki `127.0.0.1:8765` sabit olmalıdır. `location.host` kullanılırsa API yanlış portta aranır.
+- `Preview` and `Thumbnail` appear in the Lively library.
+- Lively opens files from its own local HTTP server; therefore `127.0.0.1:8765` in JS must stay fixed. Using `location.host` would look for the API on the wrong port.
 
 ---
 
-## 11. Geliştirme iş akışı
+## 11. Development workflow
 
-### 11.1 Ortam
+### 11.1 Environment
 
 ```powershell
 python -m venv .venv
@@ -633,316 +654,336 @@ python -m venv .venv
 ollama pull qwen3-vl:4b-instruct
 ```
 
-### 11.2 Hızlı doğrulama
+### 11.2 Quick validation
 
 ```powershell
-# Sözdizimi
+# Syntax
 .\.venv\Scripts\python.exe -m compileall -q app scripts
 
-# Birim testleri
+# Unit tests
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
-# Demo arayüz
+# Frontend syntax
+node --check wallpaper\app.js
+node --check editor\app.js
+
+# Demo UI
 .\.venv\Scripts\python.exe scripts\run.py --demo
 
-# Gerçek sunucu
+# Real server
 .\.venv\Scripts\python.exe scripts\run.py --log-level info
 ```
 
-Tarayıcıda kontrol:
+Check in the browser:
 
-- `http://127.0.0.1:8765/wallpaper/` — söz, fotoğraf, palet, bağlantı noktası.
-- `http://127.0.0.1:8765/editor/` — fit seçimi, arama, toplu işlem.
-- `http://127.0.0.1:8765/api/state` — ham durum.
-- `http://127.0.0.1:8765/api/photos` — indeks ve zengin alanlar.
-- `http://127.0.0.1:8765/health` — istemci sayısı.
+- `http://127.0.0.1:8765/wallpaper/` — lyrics, photo, palette, connection dot.
+- `http://127.0.0.1:8765/editor/` — fit selection, search, bulk actions.
+- `http://127.0.0.1:8765/api/state` — raw state.
+- `http://127.0.0.1:8765/api/photos` — index and rich fields.
+- `http://127.0.0.1:8765/health` — client count.
 
-### 11.3 Loglar
+### 11.3 Logs
 
-| Log | Ne zaman |
+| Log | When |
 | --- | --- |
-| `logs/server.log` | `baslat.bat` ile başlatılan sunucu |
-| `logs/index-error.log` | İndeksleme çökerse traceback |
-| `logs/index-*.log` | Elle yönlendirilen indeksleme çıktıları |
-| Uvicorn konsolu | Terminalden çalıştırınca |
+| `logs/server.log` | Server started with `baslat.bat` |
+| `logs/index-error.log` | Traceback if indexing crashes |
+| `logs/index-*.log` | Manually redirected indexing output |
+| Uvicorn console | When run from a terminal |
 
-Türkçe karakterler PowerShell konsolunda bozuk görünebilir; bu bir kodlama sorunu değildir. `chcp 65001` veya Windows Terminal kullan.
+UI text and CLI output are English; **log messages and code comments remain Turkish** by project convention. Turkish characters may look broken in a PowerShell console; this is an encoding issue, not a code issue. Use `chcp 65001` or Windows Terminal.
 
-### 11.4 Sürüm kontrolü
+### 11.4 Version control
 
-Bu depo Git ile sürümlenir; başlangıç dalı `main`'dir.
+The repository is versioned with Git; the starting branch is `main`.
 
-`.gitignore`; `.venv/`, `__pycache__/`, `data/`, `logs/`, `photos/`, `lyrics/`, `_yedek/` ve `*.pyc` dosyalarını dışarıda tutar. Fotoğraflar ve sözler kullanıcı verisidir; repoya eklenmemeli.
+`.gitignore` excludes `.venv/`, `__pycache__/`, `data/`, `logs/`, `photos/`, `lyrics/`, `_yedek/`, and `*.pyc`. Photos and lyrics are user data and must not be added to the repository.
 
-### 11.5 Değişiklik öncesi yedek
+### 11.5 Backup before changes
 
-- DB şeması/migration: `data/app.db` + WAL dosyalarını yedekle.
-- VLM prompt/şema: `--force` öncesi DB yedeği.
-- Gömme modeli: `reembed.py` öncesi DB yedeği.
-- Eşleştirme ağırlıkları: `MATCHER_VERSION` artır; testteki sabiti de güncelle.
+- DB schema/migration: back up `data/app.db` + WAL files.
+- VLM prompt/schema or output language: back up the DB before `--force`.
+- Embedding model: back up the DB before `reembed.py`.
+- Matching weights: bump `MATCHER_VERSION`; update the constant in the test too.
 
 ---
 
-## 12. Bilinen riskler ve teknik borç
+## 12. Known risks and technical debt
 
-Öncelik: **P0** = veri kaybı/yanlış sonuç, **P1** = kalite/ölçek, **P2** = bakım/konfor.
+Priority: **P0** = data loss/wrong results, **P1** = quality/scale, **P2** = maintenance/convenience.
 
-| # | Öncelik | Risk | Yer | Etki / not |
+| # | Priority | Risk | Location | Impact / note |
 | --- | --- | --- | --- | --- |
-| 1 | P0 | `--limit` varsayılan prune ile limit dışı fotoğrafların DB kayıtlarını siler | `indexer.run()` | `--limit` veya `--dir` kullanırken `--no-prune` şart. |
-| 2 | P0 | Storyboard imzası embedding modelini/boyutunu içermez | `matcher._signature_payload()` | `reembed.py` sonrası eski storyboard'lar geçerli görünebilir; `MATCHER_VERSION` artırılmalı. |
-| 3 | P1 | Düz (senkronsuz) sözler gösterilmiyor | `lyrics.py` + `engine.py` | `plain` metin DB'de var ama `Line[]` boş; UI yalnızca rozet gösterir. |
-| 4 | P1 | Eşleştirme ağırlıkları elle ayarlı, ölçüm seti yok | `matcher.py` | Değişikliklerin iyi/kötü olduğu objektif ölçülmüyor. |
-| 5 | P1 | `phash` saklanıyor ama tekrar tespitinde kullanılmıyor | `indexer.py` / `matcher.py` | Aynı fotoğrafın kopyaları akışta tekrar edebilir; mevcut arşivde tekrar yok. |
-| 6 | P1 | `mood.energy/brightness/tempo/style` yer tutucu | `mood.py` | UI yalnızca `palette` kullanır; gerçek ses analizi yok. |
-| 7 | P1 | Bağımlılık sürümleri sabit değil | `requirements.txt` | Gelecekteki `pip install` farklı sürümler getirebilir. |
-| 8 | P1 | SQLite `busy_timeout` yok | `db.py` | Yoğun eşzamanlı yazmada `database is locked` olasılığı. |
-| 9 | P1 | `matcher` DB'nin özel `_lock`/`_conn` alanlarını kullanıyor | `matcher.py` | Kapsülleme ihlali; DB API'si değişirse kırılır. |
-| 10 | P2 | CORS `allow_origins=["*"]` | `server.py` | Yerel kullanım için pratik; yine de sıkılaştırılabilir. |
-| 11 | P2 | Tek örnek/port koruması yok | `baslat.bat`, `main.py` | İkinci başlatma port çakışmasıyla sessizce başarısız olabilir. |
-| 12 | P2 | Log rotasyonu yok | `logs/` | Uzun ömürlü kurulumda GB'larca log birikebilir. |
-| 13 | P2 | Şema sürüm tablosu yok; migration elle | `db.py` | Geri alma/ileri migration izleme zor. |
-| 14 | P2 | Frontend için otomatik test yok | `wallpaper/`, `editor/` | Regresyonlar yalnızca elle yakalanıyor. |
-| 15 | P2 | İndeksleme ilerlemesi API'den izlenemiyor | `index_photos.py` | Yalnızca log/CLI çıktısı var. |
-| 16 | P2 | `soundcard` ve `scipy` kullanılmıyor | `requirements.txt` | Gereksiz kurulum yükü; WASAPI için ileride kullanılabilir. |
-| 17 | P2 | `/api/photos` eski kayıtlarda `fit="auto"` dönebilir | `server.py` | Frontend normalize ediyor; yine de tutarsız. |
-| 18 | P2 | DB bağlantısı lifespan sonunda açıkça kapatılmıyor | `main.py` / `server.py` | Süreç kapanışında WAL kalabilir; zararsız ama düzenli kapanış daha iyi. |
-| 19 | P2 | WebSocket kapanışında `ConnectionResetError` log gürültüsü | `server.py` / asyncio | İşlevsel değil, kozmetik. |
-| 20 | P2 | Albüm kapağı yok | `nowplaying.py` / `wallpaper` | SMTC thumbnail okunmuyor; alt kart fotoğrafı gösteriyor. |
+| 1 | P0 | `--limit` with default prune deletes DB records for photos outside the limit | `indexer.run()` | `--no-prune` is mandatory when using `--limit` or `--dir`. |
+| 2 | P0 | Storyboard signature does not include the embedding model/dimension | `matcher._signature_payload()` | After `reembed.py`, old storyboards may look valid; bump `MATCHER_VERSION`. |
+| 3 | P1 | Plain (unsynchronized) lyrics are not displayed | `lyrics.py` + `engine.py` | `plain` text exists in the DB but `Line[]` is empty; the UI only shows a badge. |
+| 4 | P1 | Matching weights are hand-tuned; no evaluation set | `matcher.py` | Changes are not objectively measured as better or worse. |
+| 5 | P1 | `phash` is stored but unused for duplicate detection | `indexer.py` / `matcher.py` | Duplicates of the same photo can repeat in the storyboard; the current archive has no duplicates. |
+| 6 | P1 | `mood.energy/brightness/tempo/style` are placeholders | `mood.py` | The UI only uses `palette`; there is no real audio analysis. |
+| 7 | P1 | Dependency versions are not pinned | `requirements.txt` | Future `pip install` runs may bring different versions. |
+| 8 | P1 | SQLite has no `busy_timeout` | `db.py` | `database is locked` is possible under heavy concurrent writes. |
+| 9 | P1 | `matcher` uses the DB's private `_lock`/`_conn` fields | `matcher.py` | Encapsulation violation; breaks if the DB API changes. |
+| 10 | P2 | CORS `allow_origins=["*"]` | `server.py` | Practical for local use; can be tightened. |
+| 11 | P2 | No single-instance/port protection | `baslat.bat`, `main.py` | A second launch can fail silently due to a port conflict. |
+| 12 | P2 | No log rotation | `logs/` | Long-running installs can accumulate gigabytes of logs. |
+| 13 | P2 | No schema version table; migrations are manual | `db.py` | Rollback/forward migration tracking is difficult. |
+| 14 | P2 | No automated frontend tests | `wallpaper/`, `editor/` | Regressions are caught manually only. |
+| 15 | P2 | Indexing progress is not exposed via API | `index_photos.py` | Only log/CLI output exists. |
+| 16 | P2 | `soundcard` and `scipy` are unused | `requirements.txt` | Unnecessary install weight; may be used later for WASAPI. |
+| 17 | P2 | `/api/photos` can return `fit="auto"` for old records | `server.py` | The frontend normalizes it, but it is still inconsistent. |
+| 18 | P2 | DB connection is not explicitly closed at lifespan shutdown | `main.py` / `server.py` | WAL may remain at process exit; harmless, but a clean shutdown is better. |
+| 19 | P2 | `ConnectionResetError` log noise on WebSocket close | `server.py` / asyncio | Cosmetic, not functional. |
+| 20 | P2 | No album art | `nowplaying.py` / `wallpaper` | SMTC thumbnail is not read; the bottom card shows a photo thumbnail. |
+| 21 | P1 | Existing analyses keep their original language after changing `output_language` | `app/vision.py`, `app/indexer.py` | Run `scripts/index_photos.py --force` to rewrite captions/tags; until then, old and new photos may be in different languages. |
+| 22 | P2 | Keyword stemming is Turkish-specific | `app/matcher.py` | English works without stemming; other languages rely mainly on multilingual embeddings. |
 
 ---
 
-## 13. Hata ayıklama rehberi
+## 13. Debugging guide
 
-| Belirti | İlk bakılacak yer | Komut / kontrol |
+| Symptom | First place to look | Command / check |
 | --- | --- | --- |
-| Sunucu açılmıyor | Port 8765 dolu mu? | `Get-NetTCPConnection -LocalPort 8765 -State Listen` |
-| Sağlık yanıtı yok | Süreç ayakta mı? | `Invoke-WebRequest http://127.0.0.1:8765/health` |
-| Müzik görünmüyor | SMTC oturumu | `scripts\test_nowplaying.py` |
-| Söz gelmiyor | LRCLIB/yerel dosya | `logs\server.log`; `lyrics` alanı `/api/state` |
-| Fotoğraf yok | İndeks/vektör | `/api/photos`; `scene` ve `hook` sayıları |
-| Eşleştirici az fotoğraf buluyor | Eksik vektör | logda "fotoğraf eşleştirici hazır: N"; `reembed.py` |
-| Yanlış eşleşme | Storyboard/skor | `/api/state` `photo.score`; DB `storyboards` |
-| VLM hatası | Ollama/model | `ollama list`, `ollama ps`, `scripts\test_vlm.py --image ...` |
-| İndeksleme çöktü | Traceback | `logs\index-error.log` |
-| DB kilitli | Eşzamanlı süreç | Sunucuyu/indekslemeyi durdur; tek örnek çalıştır |
-| Lively boş | Origin/URL | Tarayıcıda aç; JS'de `127.0.0.1:8765`; Lively önbelleği |
-| Türkçe bozuk | Terminal kod sayfası | `chcp 65001`; dosyalar UTF-8 |
+| Server does not start | Is port 8765 in use? | `Get-NetTCPConnection -LocalPort 8765 -State Listen` |
+| No health response | Is the process alive? | `Invoke-WebRequest http://127.0.0.1:8765/health` |
+| Music not showing | SMTC session | `scripts\test_nowplaying.py` |
+| No lyrics | LRCLIB/local file | `logs\server.log`; `lyrics` field in `/api/state` |
+| No photos | Index/vectors | `/api/photos`; `scene` and `hook` counts |
+| Matcher finds few photos | Missing vectors | log line `"fotoğraf eşleştirici hazır: N"`; `reembed.py` |
+| Wrong match | Storyboard/score | `/api/state` `photo.score`; DB `storyboards` |
+| VLM error | Ollama/model | `ollama list`, `ollama ps`, `scripts\test_vlm.py --image ...` |
+| Indexing crashed | Traceback | `logs\index-error.log` |
+| DB locked | Concurrent process | Stop the server/indexing; run a single instance |
+| Lively is blank | Origin/URL | Open in a browser; `127.0.0.1:8765` in JS; Lively cache |
+| Turkish characters broken | Terminal code page | `chcp 65001`; files are UTF-8 |
+| Photo captions in the wrong language | Output language/reindex | `ollama.output_language`; `scripts\index_photos.py --force` |
+| Photo meta shows "unknown" | Old/new categorical values | Check `engine._build_state`; both `unknown` and `belirsiz` are hidden |
 
-### 13.1 Faydalı SQL
+### 13.1 Useful SQL
 
 ```sql
--- Fotoğraf ve vektör sayıları
+-- Photo and vector counts
 SELECT COUNT(*) FROM photos WHERE error IS NULL;
 SELECT kind, COUNT(*) FROM photo_embeddings GROUP BY kind;
 
--- Hatalı fotoğraflar
+-- Failed photos
 SELECT id, path, error FROM photos WHERE error IS NOT NULL;
 
--- Storyboard sürümleri
+-- Storyboard versions
 SELECT track_key, json_extract(payload, '$.signature.algo') AS algo,
        json_array_length(json_extract(payload, '$.lines')) AS lines
 FROM storyboards;
 
--- Bir parçanın fotoğraf dağılımı
+-- Photo distribution for one track
 SELECT json_extract(value, '$.photo_id') AS photo_id, COUNT(*) AS uses
 FROM storyboards, json_each(json_extract(payload, '$.lines'))
 WHERE track_key = 'coldplay|yellow' AND json_extract(value, '$.hold') = 0
 GROUP BY photo_id ORDER BY uses DESC;
 ```
 
-SQLite `json1` uzantısı Python'un standart SQLite derlemesinde genellikle açıktır; değilse JSON'u Python tarafında ayrıştır.
+SQLite `json1` is usually enabled in Python's standard SQLite build; if not, parse JSON on the Python side.
 
-### 13.2 Storyboard'u sıfırlama
+### 13.2 Resetting a storyboard
 
-Bir parçanın akışını yeniden üretmek için:
+To regenerate one track's flow:
 
 ```sql
 DELETE FROM storyboards WHERE track_key = '...';
 ```
 
-Tümünü sıfırlamak için `DELETE FROM storyboards;`. Bu, fotoğraf ve söz verilerine dokunmaz. Sunucu çalışırken yaparsan motor 20 saniye içinde yeni imzayı görüp akışı yeniden hesaplar; yine de sunucuyu kapatıp yapmak daha güvenlidir.
+To reset everything: `DELETE FROM storyboards;`. This does not touch photos or lyrics. If the server is running, it sees the new signature within 20 seconds and recomputes the flow; stopping the server first is safer.
 
-### 13.3 Gömme modeli değişimi kontrol listesi
+### 13.3 Embedding model change checklist
 
-1. Sunucuyu durdur.
-2. `config.yaml` → `embedding.model` ve `embedding.dim` güncelle.
-3. `MATCHER_VERSION`'ı artır (ör. 4 → 5) ve `tests/test_matcher_selector.py` içindeki beklenen değeri güncelle.
-4. DB yedeği al.
-5. `scripts\reembed.py` çalıştır.
-6. İstersen `storyboards` tablosunu temizle.
-7. Sunucuyu başlat; logda "sahne+imge N boyut" satırını doğrula.
-8. Eski ve yeni eşleşmeleri birkaç şarkıda karşılaştır.
+1. Stop the server.
+2. Update `config.yaml` → `embedding.model` and `embedding.dim`.
+3. Bump `MATCHER_VERSION` (e.g. 4 → 5) and update the expected value in `tests/test_matcher_selector.py`.
+4. Back up the DB.
+5. Run `scripts\reembed.py`.
+6. Optionally clear the `storyboards` table.
+7. Start the server; verify the `"sahne+imge N boyut"` line in the log.
+8. Compare old and new matches on a few tracks.
 
-### 13.4 VLM prompt/şema değişimi kontrol listesi
+### 13.4 VLM prompt/schema/language change checklist
 
-1. DB yedeği al.
-2. `app/vision.py` prompt/normalizasyonunu güncelle.
-3. `scripts\index_photos.py --force` çalıştır (tüm arşiv).
-4. Yeni alanlar eklendiyse `db.py` migration + `put_photo` + `/api/photos` + `photo_text` + `matcher._photo_keywords` zincirini güncelle.
-5. `MATCHER_VERSION`'ı artır (fotoğraf metni değiştiği için eski storyboard'lar geçersiz).
-6. Testleri ve tarayıcıyı doğrula.
-
----
-
-## 14. Genişletme noktaları
-
-### 14.1 Yeni fotoğraf metadatası eklemek
-
-Sırayla dokunulacak yerler:
-
-1. `app/vision.py`: `PROMPT` + `normalize_analysis()` dönüşü.
-2. `app/db.py`: `_SCHEMA`, `_migrate()` (yeni kolon), `put_photo()` parametreleri.
-3. `app/indexer.py`: `_index_one()` içinde `put_photo(...)`.
-4. `app/server.py`: `/api/photos` çıktısı.
-5. `app/indexer.py`: `photo_text()` (vektöre girecekse).
-6. `app/matcher.py`: `_photo_keywords()` (kelime örtüşmesine girecekse).
-7. `MATCHER_VERSION` artır; `--force` reindex.
-8. README + bu harita.
-
-### 14.2 Yeni API ucu
-
-- `server.create_app()` içine ekle.
-- Pydantic modeli kullan (mevcut `FitRequest` gibi).
-- `engine` üzerinden DB/matcher'a eriş; doğrudan `_conn` kullanma.
-- Editör/duvar kağıdı istemcisinde hata yönetimi ekle.
-- `/api/photos` sözleşmesini bozacak değişikliklerde frontend'i birlikte güncelle.
-
-### 14.3 Yeni eşleştirme sinyali
-
-- `scores()` içine ağırlıklı terim ekle.
-- Ağırlıkları sabit tut; toplamı 1'e normalize etmek zorunlu değil ama karşılaştırmayı kolaylaştırır.
-- `MATCHER_VERSION` artır.
-- En az 10-20 şarkılık bir değerlendirme setinde precision@1, coverage, repeat rate ölç.
-- Yeni sinyal DB'de yoksa migration + indexer + reembed zincirini kur.
-
-### 14.4 Yeni dil / söz biçimi
-
-- `app/util.py: norm()` dil-özel katlamayı genelleştir.
-- `app/matcher.py: _TR`, `_SUFFIXES`, `_STOPWORDS` dil-özel.
-- `app/lrc.py` standart LRC'yi destekler; enhanced LRC (kelime zamanlaması) için `Line` modeli genişletilmeli.
-- LRCLIB çok dilli çalışır; yerel dosya eşleştirme normalize edilmiş başlık/sanatçıya dayanır.
-
-### 14.5 Yeni görsel kaynak
-
-- `indexer.discover()` yalnızca yerel klasörü tarar; bulut/telefon kaynağı için yeni bir `discover` katmanı gerekir.
-- Yeni kaynakta `path` benzersiz olmalı; `mtime/size` yoksa içerik hash'i kullanılmalı.
-- `data/thumbs` ve `/photos/{id}` akışı korunmalı.
+1. Back up the DB.
+2. Update `app/vision.py` prompt/normalization (and `FIELD_LABELS`/`FIELD_HINTS` if adding fields or localizing categories).
+3. Update `config.yaml` → `ollama.output_language` if the default language changes.
+4. Run `scripts\index_photos.py --force` (whole archive).
+5. If new fields were added, update the chain: `db.py` migration + `put_photo` + `/api/photos` + `photo_text` + `matcher._photo_keywords`.
+6. Bump `MATCHER_VERSION` (photo text changed, so old storyboards are invalid).
+7. Verify tests and the browser UI.
+8. Optionally run a one-off language check with `scripts\test_vlm.py --image photos\example.jpg --language en`.
 
 ---
 
-## 15. Performans profili
+## 14. Extension points
 
-Bu kurulumdaki örnek ölçümler:
+### 14.1 Adding new photo metadata
 
-| Öğe | Değer |
+Touch these in order:
+
+1. `app/vision.py`: `build_prompt()` schema + `FIELD_LABELS`/`FIELD_HINTS` + `normalize_analysis()` return.
+2. `app/db.py`: `_SCHEMA`, `_migrate()` (new column), `put_photo()` parameters.
+3. `app/indexer.py`: `put_photo(...)` inside `_index_one()`.
+4. `app/server.py`: `/api/photos` output.
+5. `app/indexer.py`: `photo_text()` (if it should enter the vector).
+6. `app/matcher.py`: `_photo_keywords()` (if it should enter keyword overlap).
+7. Bump `MATCHER_VERSION`; reindex with `--force`.
+8. Update README + this map.
+
+### 14.2 Adding a new API endpoint
+
+- Add it inside `server.create_app()`.
+- Use a Pydantic model (like the existing `FitRequest`).
+- Access DB/matcher through `engine`; do not use `_conn` directly.
+- Add error handling in the editor/wallpaper client.
+- If the change breaks the `/api/photos` contract, update the frontend together.
+
+### 14.3 Adding a new matching signal
+
+- Add a weighted term inside `scores()`.
+- Keep weights explicit; normalizing the total to 1 is not mandatory but makes comparison easier.
+- Bump `MATCHER_VERSION`.
+- Measure precision@1, coverage, and repeat rate on an evaluation set of at least 10–20 tracks.
+- If the new signal is not in the DB, set up the migration + indexer + reembed chain.
+
+### 14.4 Adding a new language / lyric format
+
+- `app/vision.py`: add the language to `LANGUAGE_NAMES`; to localize categorical fields, add labels for that language to `FIELD_LABELS`, extend `_category_language()`, and update `_localize()`. Without labels, free text is localized but categorical values remain English.
+- `app/vision.py`: add aliases/hints if the language should normalize into the known vocabulary.
+- `app/util.py: norm()`: generalize language-specific folding.
+- `app/matcher.py`: `_TR`, `_SUFFIXES`, `_STOPWORDS` are language-specific; add stemming/stopwords for the new language if lexical overlap matters.
+- `app/lrc.py` supports standard LRC; enhanced LRC (word timing) requires extending the `Line` model.
+- LRCLIB is multilingual; local file matching relies on normalized title/artist.
+- Cross-language matching is primarily handled by the multilingual embedding model; lexical overlap is strongest when photo text and lyrics share a language.
+
+### 14.5 Adding a new image source
+
+- `indexer.discover()` scans only a local folder; a cloud/phone source needs a new `discover` layer.
+- `path` must be unique in the new source; if `mtime/size` are unavailable, use a content hash.
+- Preserve `data/thumbs` and the `/photos/{id}` stream.
+
+---
+
+## 15. Performance profile
+
+Example measurements from this setup:
+
+| Item | Value |
 | --- | --- |
-| Fotoğraf | ~150 |
-| Zengin şema 4B indeksleme | ~1,8-2 dk/fotoğraf |
-| 100 fotoğraf | 182 dk 22 sn, 0 hata |
-| 45 fotoğraf | 80 dk 22 sn, 0 hata |
-| Gömme | 768 boyut, CPU (`CPUExecutionProvider`) |
-| VLM | 3.9 GB, ~%53 CPU / %47 GPU (Ollama offload) |
-| Motor tick | 250 ms |
-| Storyboard | 11 parça, 547 satır, 145 benzersiz fotoğraf |
-| Ortalama eşleşme skoru | ~0,37 (min ~0,14, max ~0,70) |
-| Test | 29 unittest, ~0,5 sn |
+| Photos | ~150 |
+| Rich-schema 4B indexing | ~1.8–2 min/photo |
+| 100 photos | 182 min 22 s, 0 errors |
+| 45 photos | 80 min 22 s, 0 errors |
+| Embedding | 768 dimensions, CPU (`CPUExecutionProvider`) |
+| VLM | 3.9 GB, ~53% CPU / 47% GPU (Ollama offload) |
+| Engine tick | 250 ms |
+| Storyboards | 11 tracks, 547 lines, 145 unique photos |
+| Average match score | ~0.37 (min ~0.14, max ~0.70) |
+| Tests | 39 unittest cases, ~0.5 s |
 
-Darboğaz eşleştirme değil **VLM indekslemedir**. ~150 fotoğraf × 768 boyutlu iki matris ve 50 satırlık bir şarkı için kosinüs işlemleri önemsizdir; asıl maliyet model yükleme ve VLM çıkarımıdır.
+The bottleneck is **VLM indexing**, not matching. For ~150 photos with two 768-dimensional matrices and a 50-line song, cosine operations are negligible; the real cost is model loading and VLM inference.
 
-İyileştirme fikirleri:
+Improvement ideas:
 
-- İndekslemeyi gece/boşta çalıştır; 2B ile ön eleme + 4B ile zor örnekler.
-- VLM görselini 768 px'te tut; daha büyük çözünürlük çoğu zaman gereksiz.
-- `num_predict` değerini şema uzunluğuna göre ayarla; çok yüksek değer boşuna bekleme yaratır.
-- Aynı anda tek indeksleme süreci çalıştır; SQLite yazma çakışmasını önle.
-- Eşleştirme için satır vektörlerini söz yüklendiğinde bir kez hesaplayıp önbelleğe almak (gelecek iyileştirme).
+- Run indexing overnight/idle; use 2B for a first pass and 4B for hard examples.
+- Keep the VLM image at 768 px; higher resolution is often unnecessary.
+- Tune `num_predict` to the schema length; too high wastes time.
+- Run only one indexing process at a time to avoid SQLite write contention.
+- Cache line vectors once when lyrics load (future improvement).
 
 ---
 
-## 16. Test stratejisi
+## 16. Test strategy
 
-Mevcut testler yalnızca iki kritik davranışı kapsıyor:
+Current tests cover several critical behaviors:
 
-- seçim kotası/geçmiş cezası,
-- `fit` veri modeli ve migration.
+- peak detection and engine peak replay/live behavior,
+- selection quota/history penalty and `MATCHER_VERSION`,
+- the `fit` data model and migration,
+- VLM language prompts and normalization (English/Turkish, legacy aliases, fallbacks).
 
-Eksik kalan ve eklenmesi önerilen testler:
+Missing and recommended tests:
 
-| Alan | Önerilen test |
+| Area | Suggested test |
 | --- | --- |
-| `vision.normalize_analysis` | Eksik alan, alias, geçersiz mood, bozuk JSON, kesik JSON |
-| `lrc.parse_lrc` | Çoklu timestamp, offset, satır içi etiket, BOM, boş satır |
-| `lyrics._find_local` | Tam başlık, sanatçı+başlık, yanlış eşleşme, Türkçe karakter |
-| `engine._find_line` | İlk satır öncesi, tam sınır, son satır, boş liste |
-| `engine._build_state` | Fotoğraf var/yok, intro/outro, fit, palet |
-| `matcher._context_vectors` | Komşu/tema ağırlıkları, boş satır maskesi |
-| `matcher.build_for_track` | Cache hit/miss, satır hash değişimi, algo değişimi |
-| `server` | `/api/photos` alanları, fit POST, 404 |
-| Frontend | Playwright ile WS durumu, fotoğraf geçişi, editör kaydetme |
+| `vision.normalize_analysis` | Missing fields, aliases, invalid mood, broken JSON, truncated JSON (partially covered) |
+| `lrc.parse_lrc` | Multiple timestamps, offset, inline tags, BOM, empty lines |
+| `lyrics._find_local` | Exact title, artist+title, wrong match, Turkish characters |
+| `engine._find_line` | Before first line, exact boundary, last line, empty list |
+| `engine._build_state` | Photo present/absent, intro/outro, fit, palette, `unknown`/`belirsiz` hiding |
+| `matcher._context_vectors` | Neighbor/theme weights, empty-line mask |
+| `matcher.build_for_track` | Cache hit/miss, line-hash change, algo change |
+| `server` | `/api/photos` fields, fit POST, 404 |
+| Frontend | Playwright: WS state, photo crossfade, editor save |
 
-Test çalıştırma komutu yukarıda. CI yok; eklenirse `compileall` + `unittest` + belki `ruff`/`pyright` kapısı önerilir.
+Test command is above. There is no CI; if added, a gate of `compileall` + `unittest` + perhaps `ruff`/`pyright` is recommended.
 
 ---
 
-## 17. LLM ajanıyla geliştirme protokolü
+## 17. Development protocol with an LLM agent
 
-Bu kod tabanı büyük ölçüde bir LLM ajanıyla geliştirildi. Aynı yaklaşımı sürdürürken kaliteyi artırmak için:
+This codebase was largely developed with an LLM agent. To keep quality high while continuing that approach:
 
-1. **Önce haritayı oku.** Bu dosya + README + `config.yaml` olmadan değişiklik yapma.
-2. **Küçük ve geri alınabilir diff.** Aynı anda eşleştirme, DB şeması ve UI'yi değiştirme.
-3. **Plan + kabul kriteri + test komutu.** "Şunu değiştireceğim, şu test geçecek, şu log görünecek" yazmadan kod yazma.
-4. **Veri kaybı riskini önce sor.** `--force`, `--limit`, prune, DB silme, toplu reindex insan onayı ister.
-5. **Ölçerek doğrula.** Sadece `compileall` yeterli değil; `/api/state`, `/api/photos`, tarayıcı ekran görüntüsü ve log birlikte kontrol edilmeli.
-6. **Sürüm sabitlerini senkron tut.** `MATCHER_VERSION` değişince testteki sabit de değişmeli.
-7. **Özel alanlara dokunma.** `db._conn` / `db._lock` yerine DB API'si ekle.
-8. **Önbellek anahtarını düşün.** Yeni alan vektöre giriyorsa `MATCHER_VERSION`; VLM şeması değişiyorsa `--force`; gömme modeli değişiyorsa `reembed` + sürüm.
-9. **Bağımlılıkları pinle.** `requirements.txt` sürümleri sabitlenmeli; aksi halde "bende çalışıyordu" riski.
-10. **Dokümantasyonu aynı değişiklikte güncelle.** README + bu harita + config yorumları.
-11. **Testleri genişlet.** En azından dokunduğun modül için bir birim testi ekle.
-12. **Git kullan.** Branch/commit geçmişi olmadan geri dönüş zordur; her anlamlı değişikliği ayrı commit'le.
+1. **Read the map first.** Do not change anything without this file + README + `config.yaml`.
+2. **Small, reversible diffs.** Do not change matching, DB schema, and UI at the same time.
+3. **Plan + acceptance criteria + test command.** Write "I will change this, this test will pass, this log will appear" before coding.
+4. **Ask first about data-loss risk.** `--force`, `--limit`, prune, DB deletion, and bulk reindex require human approval.
+5. **Verify by measuring.** `compileall` alone is not enough; check `/api/state`, `/api/photos`, a browser screenshot, and logs together.
+6. **Keep version constants in sync.** When `MATCHER_VERSION` changes, the test constant must change too.
+7. **Do not touch private fields.** Add a DB API instead of using `db._conn` / `db._lock`.
+8. **Think about the cache key.** New field entering the vector → `MATCHER_VERSION`; VLM schema change → `--force`; embedding model change → `reembed` + version.
+9. **Pin dependencies.** `requirements.txt` versions should be pinned; otherwise "it worked on my machine" is a risk.
+10. **Update documentation in the same change.** README + this map + config comments.
+11. **Expand tests.** At minimum, add a unit test for the module you touched.
+12. **Use Git.** Without branch/commit history, rollback is hard; commit each meaningful change separately.
 
-### 17.1 Bir LLM ajanına verilecek kısa bağlam
+### 17.1 Short context to give an LLM agent
 
 ```
-Proje: Windows SMTC + Lively ile çalışan Versekare müzik duvar kağıdı.
-Çekirdek: app/engine.py, app/matcher.py, app/vision.py, app/db.py.
-Kurallar:
-- Kullanıcı fotoğraflarına/sözlerine dokunma.
-- DB şeması değişecekse migration + yedek + test.
-- Eşleştirme değişecekse MATCHER_VERSION artır ve testi güncelle.
-- VLM prompt değişecekse --force reindex gerekir; önce onay al.
-- --limit/--dir kullanırken --no-prune olmadan çalıştırma.
-- Sunucu 127.0.0.1:8765; Lively kendi origin'inden açar; API adresi sabit kalmalı.
-- Doğrulama: compileall + unittest + /api/state + /api/photos + tarayıcı.
+Project: Versekare music wallpaper running on Windows SMTC + Lively.
+Core: app/engine.py, app/matcher.py, app/vision.py, app/db.py.
+Rules:
+- Do not touch user photos/lyrics.
+- If the DB schema changes: migration + backup + test.
+- If matching changes: bump MATCHER_VERSION and update the test.
+- If the VLM prompt/schema changes: --force reindex is required; ask first.
+- If the VLM output language changes: reindex with --force; old rows keep their old language.
+- Do not run --limit/--dir without --no-prune.
+- Server is 127.0.0.1:8765; Lively opens from its own origin; keep the API address fixed.
+- Verify: compileall + unittest + /api/state + /api/photos + browser.
 ```
 
 ---
 
-## 18. Hızlı referans: sık kullanılan komutlar
+## 18. Quick reference: common commands
 
 ```powershell
-# Sunucu
+# Server
 .\baslat.bat
 .\.venv\Scripts\python.exe scripts\run.py --demo
 
-# İndeksleme
+# Indexing
 .\indexle.bat
 .\.venv\Scripts\python.exe scripts\index_photos.py --force
 .\.venv\Scripts\python.exe scripts\index_photos.py --dir photos --no-prune
+.\.venv\Scripts\python.exe scripts\index_photos.py --language tr --force
 
-# Gömme
+# Embeddings
 .\.venv\Scripts\python.exe scripts\reembed.py
 
-# Test
+# Tests
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m compileall -q app scripts
+node --check wallpaper\app.js
+node --check editor\app.js
 
-# Tanılama
+# Diagnostics
 .\.venv\Scripts\python.exe scripts\test_nowplaying.py
 .\.venv\Scripts\python.exe scripts\test_vlm.py --image photos\ornek.jpg
+.\.venv\Scripts\python.exe scripts\test_vlm.py --image photos\ornek.jpg --language tr
 
-# Sağlık
+# Health
 Invoke-WebRequest http://127.0.0.1:8765/health
 Invoke-RestMethod http://127.0.0.1:8765/api/state
 Invoke-RestMethod http://127.0.0.1:8765/api/photos
@@ -950,8 +991,8 @@ Invoke-RestMethod http://127.0.0.1:8765/api/photos
 
 ---
 
-## 19. Lisans ve köken
+## 19. License and provenance
 
-- `wallpaper/LivelyInfo.json` içinde lisans `Proprietary` olarak belirtilmiştir; proje kökündeki `LICENSE` dosyası BERKASCEK'e ait özel mülk, ticari kullanıma kapalı lisans metnini içerir. Proje açık kaynak değildir.
-- Proje, yerel VLM (`qwen3-vl`), fastembed (`paraphrase-multilingual-mpnet-base-v2`), FastAPI, Lively Wallpaper ve LRCLIB üzerine kuruludur. Üçüncü taraf bileşenlerin kendi lisansları geçerlidir.
-- Fotoğraflar ve şarkı sözleri kullanıcıya aittir; bu depoda dağıtılmamalıdır.
+- `wallpaper/LivelyInfo.json` declares the license as `Proprietary`; the root `LICENSE` file contains the proprietary, non-commercial license text owned by BERKASCEK. The project is not open source.
+- The project is built on a local VLM (`qwen3-vl`), fastembed (`paraphrase-multilingual-mpnet-base-v2`), FastAPI, Lively Wallpaper, and LRCLIB. Third-party components retain their own licenses.
+- Photos and lyrics belong to the user; they must not be distributed in this repository.

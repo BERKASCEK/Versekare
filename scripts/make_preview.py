@@ -136,16 +136,16 @@ def main() -> None:
     parser.add_argument(
         "--image",
         default=None,
-        help="Önizleme için fotoğraf yolu (boş bırakılırsa markalı arka plan üretilir)",
+        help="Photo for the preview (omit to generate the branded background)",
     )
-    parser.add_argument("--lyric", default="Ben sakladım her satırı")
-    parser.add_argument("--meta", default="Gece Yolculuğu — Demo")
+    parser.add_argument("--lyric", default="I kept every line")
+    parser.add_argument("--meta", default="Night Drive — Demo")
     parser.add_argument("--out", default="wallpaper")
     args = parser.parse_args()
 
     image_path = Path(args.image) if args.image else None
     if image_path is not None and not image_path.exists():
-        raise SystemExit(f"görsel bulunamadı: {image_path}")
+        raise SystemExit(f"image not found: {image_path}")
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -155,8 +155,8 @@ def main() -> None:
     preview.resize((640, 360), Image.LANCZOS).save(
         out_dir / "thumbnail.jpg", quality=86, optimize=True
     )
-    print(f"yazıldı: {out_dir / 'preview.jpg'}")
-    print(f"yazıldı: {out_dir / 'thumbnail.jpg'}")
+    print(f"wrote: {out_dir / 'preview.jpg'}")
+    print(f"wrote: {out_dir / 'thumbnail.jpg'}")
 
 
 if __name__ == "__main__":

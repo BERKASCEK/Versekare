@@ -25,12 +25,12 @@ def main() -> None:
     rows = [row for row in db.list_photos() if not row.get("error")]
     ids = [int(row["id"]) for row in rows]
     print(
-        f"{len(ids)} foto yeniden gömülecek | model={cfg.embedding.model} "
+        f"Re-embedding {len(ids)} photos | model={cfg.embedding.model} "
         f"| dim={cfg.embedding.dim} | providers={cfg.embedding.providers}"
     )
     started = time.monotonic()
     indexer._embed_photos(ids)  # noqa: SLF001
-    print(f"bitti: {len(ids)} foto, {time.monotonic() - started:.1f} sn")
+    print(f"done: {len(ids)} photos in {time.monotonic() - started:.1f}s")
     db.close()
 
 

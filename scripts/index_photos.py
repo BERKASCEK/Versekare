@@ -24,18 +24,19 @@ from app.indexer import PhotoIndexer  # noqa: E402
 def _human(seconds: float) -> str:
     seconds = max(0, int(seconds))
     if seconds < 60:
-        return f"{seconds} sn"
+        return f"{seconds}s"
     minutes, sec = divmod(seconds, 60)
-    return f"{minutes}dk {sec:02d}sn"
+    return f"{minutes}m {sec:02d}s"
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Fotoğraf arşivini VLM ile indeksle")
-    parser.add_argument("--model", default=None, help="Ollama görsel modeli (varsayılan: config)")
-    parser.add_argument("--dir", default=None, help="Fotoğraf klasörünü geçici olarak değiştir")
-    parser.add_argument("--force", action="store_true", help="Değişmemiş fotoğrafları da yeniden analiz et")
-    parser.add_argument("--limit", type=int, default=None, help="En fazla N fotoğraf işle")
-    parser.add_argument("--no-prune", action="store_true", help="Silinen dosyaların kayıtlarını temizleme")
+    parser = argparse.ArgumentParser(description="Index the photo archive with a VLM")
+    parser.add_argument("--model", default=None, help="Ollama vision model (default: config)")
+    parser.add_argument("--language", default=None, help="VLM output language, e.g. en or tr (default: config)")
+    parser.add_argument("--dir", default=None, help="Temporarily use a different photo directory")
+    parser.add_argument("--force", action="store_true", help="Re-analyze unchanged photos")
+    parser.add_argument("--limit", type=int, default=None, help="Process at most N photos")
+    parser.add_argument("--no-prune", action="store_true", help="Keep records for deleted files")
     parser.add_argument("--log-level", default="info")
     args = parser.parse_args()
 
@@ -49,7 +50,7 @@ def main() -> None:
     if args.dir:
         cfg.paths.photos_dir = Path(args.dir).expanduser().resolve()
     db = Database(cfg.db_path)
-    indexer = PhotoIndexer(cfg, db, model=args.model)
+    indexer = PhotoIndexer(cfg, db, model=args.model, language=args.language)
 
     started = time.monotonic()
 
@@ -58,8 +59,8 @@ def main() -> None:
         per_item = elapsed / max(1, position)
         remaining = per_item * max(0, total - position)
         print(
-            f"[{position:>3}/{total}] {path.name[:42]:<42} {status:<14} "
-            f"kalan ~{_human(remaining)}",
+            f"[{position:>3}/{total}] {path.name[:42]:<42} {status:<18} "
+            f"remaining ~{_human(remaining)}",
             flush=True,
         )
 
@@ -78,9 +79,9 @@ def main() -> None:
             handle.write(traceback.format_exc())
         logging.getLogger("index").exception("indeksleme tamamlanamadı")
         print()
-        print("HATA: indeksleme tamamlanamadı.")
-        print(f"Ayrıntılı hata kaydı: {log_file}")
-        print("Bu dosyayı paylaşırsan sorunu hemen görebilirim.")
+        print("ERROR: indexing could not be completed.")
+        print(f"Detailed error log: {log_file}")
+        print("Share this file if you need help diagnosing the problem.")
         return_code = 1
     else:
         return_code = 0
@@ -92,20 +93,20 @@ def main() -> None:
 
     if stats.total == 0:
         print()
-        print("UYARI: klasörde fotoğraf bulunamadı; eski kayıtlar silinmedi.")
-        print(f"Klasör: {cfg.paths.photos_dir}")
+        print("WARNING: no photos found; existing records were not removed.")
+        print(f"Directory: {cfg.paths.photos_dir}")
         return
 
     print()
-    print("Özet")
-    print(f"  taranan   : {stats.scanned}/{stats.total}")
-    print(f"  indekslenen: {stats.indexed}")
-    print(f"  atlanan   : {stats.skipped}")
-    print(f"  hatalı    : {stats.failed}")
-    print(f"  temizlenen: {stats.removed}")
-    print(f"  süre      : {_human(stats.seconds)}")
+    print("Summary")
+    print(f"  scanned   : {stats.scanned}/{stats.total}")
+    print(f"  indexed   : {stats.indexed}")
+    print(f"  skipped   : {stats.skipped}")
+    print(f"  failed    : {stats.failed}")
+    print(f"  removed   : {stats.removed}")
+    print(f"  elapsed   : {_human(stats.seconds)}")
     if stats.errors:
-        print("  hatalar:")
+        print("  errors:")
         for message in stats.errors[:10]:
             print(f"    - {message}")
 

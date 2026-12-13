@@ -14,8 +14,8 @@ from .server import create_app
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Versekare")
-    parser.add_argument("--config", default=None, help="config.yaml yolu")
-    parser.add_argument("--demo", action="store_true", help="sahte oynatıcıyla çalıştır")
+    parser.add_argument("--config", default=None, help="path to config.yaml")
+    parser.add_argument("--demo", action="store_true", help="run with a fake player")
     parser.add_argument("--host", default=None)
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument(
@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> None:
     app = create_app(engine, cfg)
 
     logging.getLogger(__name__).info(
-        "duvar kağıdı: http://%s:%d/wallpaper/", cfg.server.host, cfg.server.port
+        "wallpaper: http://%s:%d/wallpaper/", cfg.server.host, cfg.server.port
     )
     uvicorn.run(
         app,

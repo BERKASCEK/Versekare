@@ -15,21 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.config import load_config  # noqa: E402
-
-PROMPT = """Sen bir kişisel fotoğraf arşivini müzik sözleriyle eşleştirmek için indeksleyen bir görsel analiz uzmanısın.
-Fotoğrafı incele ve SADECE şu şemada geçerli JSON döndür:
-{
-  "caption": "1-2 cümlelik Türkçe, somut ve atmosferik açıklama (kim/ne, nerede, ışık, hava durumu, zaman).",
-  "tags": ["8-15 kısa Türkçe anahtar kelime: nesneler, mekan, eylem, günün saati, hava, duygular"],
-  "mood": ["3-6 Türkçe sıfat: huzurlu, melankolik, enerjik, romantik, yalnız, sıcak, soğuk"],
-  "setting": "deniz|şehir|doğa|ev|gece|gündüz|insan|soyut|diğer",
-  "colors": ["#rrggbb", "#rrggbb", "#rrggbb"]
-}
-Kurallar:
-- İnsanların isimlerini tahmin etme, kimlik çıkarımı yapma.
-- Fotoğrafta olmayan detayları uydurma.
-- caption ve tags Türkçe olsun.
-- Sadece JSON döndür, açıklama ekleme."""
+from app.vision import build_prompt  # noqa: E402
 
 
 def prepare(path: Path, max_px: int) -> str:
@@ -43,31 +29,36 @@ def prepare(path: Path, max_px: int) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--image", required=True, help="Analiz edilecek fotoğraf yolu")
+    parser.add_argument("--image", required=True, help="Path to the photo to analyze")
     parser.add_argument("--model", default=None)
+    parser.add_argument("--language", default=None, help="VLM output language, e.g. en or tr (default: config)")
     parser.add_argument("--think", default="false", choices=["true", "false"])
-    parser.add_argument("--max-px", type=int, default=640)
-    parser.add_argument("--predict", type=int, default=180)
-    parser.add_argument("--ctx", type=int, default=4096)
+    parser.add_argument("--max-px", type=int, default=None, help="Image size sent to the VLM (default: config)")
+    parser.add_argument("--predict", type=int, default=None, help="Maximum output tokens (default: config)")
+    parser.add_argument("--ctx", type=int, default=None, help="Context size (default: config)")
     args = parser.parse_args()
 
     cfg = load_config()
     model = args.model or cfg.ollama.model
+    language = args.language or cfg.ollama.output_language
+    max_px = args.max_px or cfg.ollama.max_image_px
+    predict = args.predict or cfg.ollama.num_predict
+    ctx = args.ctx or cfg.ollama.num_ctx
     path = ROOT / args.image
 
-    image_b64 = prepare(path, args.max_px)
+    image_b64 = prepare(path, max_px)
     payload = {
         "model": model,
         "messages": [
-            {"role": "user", "content": PROMPT, "images": [image_b64]},
+            {"role": "user", "content": build_prompt(language), "images": [image_b64]},
         ],
         "stream": False,
         "format": "json",
         "think": args.think == "true",
         "options": {
             "temperature": 0.2,
-            "num_ctx": args.ctx,
-            "num_predict": args.predict,
+            "num_ctx": ctx,
+            "num_predict": predict,
         },
     }
 
@@ -78,7 +69,7 @@ def main() -> None:
 
     body = response.json()
     print("status:", response.status_code)
-    print("wall:", round(elapsed, 2), "sn")
+    print("elapsed:", round(elapsed, 2), "s")
     for key in (
         "total_duration",
         "load_duration",
@@ -90,7 +81,7 @@ def main() -> None:
     ):
         value = body.get(key)
         if key.endswith("_duration") and isinstance(value, int):
-            value = f"{value / 1e9:.2f} sn"
+            value = f"{value / 1e9:.2f} s"
         print(f"{key}: {value}")
     message = body.get("message") or {}
     print("message keys:", list(message.keys()))

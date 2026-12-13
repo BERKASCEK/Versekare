@@ -1,45 +1,45 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
-  <title>Versekare — Fotoğraf Yerleşim Editörü</title>
+  <title>Versekare — Photo Fit Editor</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="top">
     <div>
-      <h1>Fotoğraf Yerleşim Editörü</h1>
-      <p class="hint">Her fotoğraf için <b>Tam Ekran</b> (kırpar) veya <b>Sığdır</b> (tamamı görünür) seç. Varsayılan <b>Tam Ekran</b>; yalnızca elle sığdır seçtiğin fotoğraflar kırpılmaz.</p>
+      <h1>Photo Fit Editor</h1>
+      <p class="hint">For each photo, choose <b>Full Screen</b> (crops) or <b>Fit</b> (shows the whole photo). The default is <b>Full Screen</b>; only photos you set to Fit are not cropped.</p>
     </div>
     <div class="summary" id="summary">
-      <span data-count="all">0 foto</span>
-      <span data-count="cover">0 tam ekran</span>
-      <span data-count="contain">0 sığdır</span>
+      <span data-count="all">0 photos</span>
+      <span data-count="cover">0 full screen</span>
+      <span data-count="contain">0 fit</span>
     </div>
-    <a class="wall-link" href="/wallpaper/" target="_blank" rel="noreferrer">Duvar kağıdını aç ↗</a>
+    <a class="wall-link" href="/wallpaper/" target="_blank" rel="noreferrer">Open wallpaper ↗</a>
   </header>
 
   <main>
     <section class="toolbar">
-      <input id="search" type="search" placeholder="Ara: başlık, mekân, etiket…" autocomplete="off" />
-      <div class="filters" id="filters" role="group" aria-label="Mod filtresi">
-        <button type="button" data-filter="all" class="active">Tümü</button>
-        <button type="button" data-filter="cover">Tam Ekran</button>
-        <button type="button" data-filter="contain">Sığdır</button>
+      <input id="search" type="search" placeholder="Search: caption, place, tag…" autocomplete="off" />
+      <div class="filters" id="filters" role="group" aria-label="Fit filter">
+        <button type="button" data-filter="all" class="active">All</button>
+        <button type="button" data-filter="cover">Full Screen</button>
+        <button type="button" data-filter="contain">Fit</button>
       </div>
-      <label class="select-all"><input id="selectAll" type="checkbox" /> Görünenleri seç</label>
+      <label class="select-all"><input id="selectAll" type="checkbox" /> Select visible</label>
       <div class="bulk hidden" id="bulkBar">
-        <span id="selectedCount">0 seçili</span>
-        <button type="button" data-bulk="cover">Tam Ekran</button>
-        <button type="button" data-bulk="contain">Sığdır</button>
-        <button type="button" class="ghost" id="clearSelection">Temizle</button>
+        <span id="selectedCount">0 selected</span>
+        <button type="button" data-bulk="cover">Full Screen</button>
+        <button type="button" data-bulk="contain">Fit</button>
+        <button type="button" class="ghost" id="clearSelection">Clear</button>
       </div>
     </section>
 
     <section class="grid" id="grid" aria-live="polite"></section>
-    <p class="empty hidden" id="empty">Bu filtreye uyan fotoğraf yok.</p>
+    <p class="empty hidden" id="empty">No photos match this filter.</p>
   </main>
 
   <div class="toast hidden" id="toast" role="status"></div>
@@ -47,23 +47,23 @@
   <div class="modal hidden" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
       <header class="modal-head">
-        <h2 id="modalTitle">Karşılaştır</h2>
-        <button type="button" class="icon" id="closeModal" aria-label="Kapat">×</button>
+        <h2 id="modalTitle">Compare</h2>
+        <button type="button" class="icon" id="closeModal" aria-label="Close">×</button>
       </header>
       <div class="compare">
         <div class="frame cover">
-          <span class="frame-label">Tam Ekran · kırpar</span>
+          <span class="frame-label">Full Screen · crops</span>
           <img id="coverPreview" alt="" />
         </div>
         <div class="frame contain" id="containFrame">
           <div class="frame-blur" id="containBlur"></div>
-          <span class="frame-label">Sığdır · tamamı görünür</span>
+          <span class="frame-label">Fit · whole photo visible</span>
           <img id="containPreview" alt="" />
         </div>
       </div>
       <footer class="modal-foot">
-        <button type="button" data-choose="cover">Tam Ekran</button>
-        <button type="button" data-choose="contain">Sığdır</button>
+        <button type="button" data-choose="cover">Full Screen</button>
+        <button type="button" data-choose="contain">Fit</button>
       </footer>
     </div>
   </div>

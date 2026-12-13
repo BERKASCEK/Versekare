@@ -80,7 +80,7 @@ def sync_lively() -> list[Path]:
                     shutil.copy2(src, dst)
                     changed = True
                 except OSError as exc:
-                    print(f"Lively senkron hatası: {dst}: {exc}")
+                    print(f"Lively sync error: {dst}: {exc}")
             if changed:
                 updated.append(folder)
     return updated
@@ -90,9 +90,9 @@ def main() -> None:
     updated = sync_lively()
     if updated:
         for folder in updated:
-            print(f"Lively güncellendi: {folder}")
+            print(f"Lively updated: {folder}")
     else:
-        print("Lively kopyası güncel veya bulunamadı.")
+        print("Lively copy is up to date or was not found.")
 
 
 if __name__ == "__main__":

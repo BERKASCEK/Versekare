@@ -97,7 +97,7 @@ def create_app(engine: Engine, cfg: Config) -> FastAPI:
     @app.post("/api/photos/{photo_id}/fit")
     async def set_photo_fit(photo_id: int, body: FitRequest) -> dict:
         if not engine.matcher.set_photo_fit(photo_id, body.fit):
-            raise HTTPException(status_code=404, detail="fotoğraf yok")
+            raise HTTPException(status_code=404, detail="photo not found")
         return {"ok": True, "id": photo_id, "fit": body.fit}
 
     @app.post("/api/photos/fit")
@@ -109,11 +109,11 @@ def create_app(engine: Engine, cfg: Config) -> FastAPI:
     async def photo(photo_id: int) -> FileResponse:
         row = engine.db.get_photo(photo_id)
         if not row:
-            raise HTTPException(status_code=404, detail="fotoğraf yok")
+            raise HTTPException(status_code=404, detail="photo not found")
         thumb = Path(cfg.paths.data_dir) / "thumbs" / f"{photo_id}.jpg"
         path = thumb if thumb.exists() else Path(row["path"])
         if not path.exists():
-            raise HTTPException(status_code=404, detail="dosya bulunamadı")
+            raise HTTPException(status_code=404, detail="file not found")
         return FileResponse(
             path,
             headers={"Cache-Control": "public, max-age=86400"},

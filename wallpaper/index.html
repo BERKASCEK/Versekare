@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -33,8 +33,8 @@
   <main class="stage">
     <section class="idle" id="idle">
       <div class="idle-pulse"></div>
-      <h1>Müzik bekleniyor</h1>
-      <p>Apple Music web oynatıcıda bir şarkı başlat.</p>
+      <h1>Waiting for music</h1>
+      <p>Start a song in the Apple Music web player.</p>
     </section>
 
     <section class="player hidden" id="player">
@@ -56,14 +56,14 @@
       <div class="progress"><div class="bar" id="bar"></div></div>
       <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
     </div>
-    <div class="badge" id="badge">canlı</div>
+    <div class="badge" id="badge">live</div>
   </footer>
 
   <div class="photo-note hidden" id="photoNote">
     <span class="photo-caption" id="photoCaption"></span>
     <span class="photo-meta" id="photoMeta"></span>
   </div>
-  <div class="conn" id="conn" title="sunucu bağlantısı"></div>
-  <script src="app.js?v=6"></script>
+  <div class="conn" id="conn" title="server connection"></div>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

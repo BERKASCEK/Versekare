@@ -1,92 +1,114 @@
 # Versekare
 
-Windows'ta çalan müziği dinleyen; sözleri orijinal dilinde duvar kağıdına yazan ve her söz satırını kendi fotoğraf arşivinden seçtiği bir fotoğrafla eşleştiren yerel müzik duvar kağıdı.
+A local music wallpaper for Windows. It listens to the music playing on your desktop, shows the lyrics in their original language, and pairs every lyric line with a photo from your own archive.
 
-![Versekare önizlemesi](wallpaper/preview.jpg)
+![Versekare preview](wallpaper/preview.jpg)
 
-## Özellikler
+## Features
 
-- **Müzik kaynağı:** Windows medya oturumu (SMTC). Apple Music web oynatıcı, Spotify, YouTube ve Windows medya uygulamalarıyla çalışır.
-- **Sözler:** Önce `lyrics/` klasöründeki yerel `.lrc` dosyalarına, yoksa [LRCLIB](https://lrclib.net) aramasına bakar. Sonuçlar SQLite'ta önbelleğe alınır.
-- **Fotoğraf eşleştirme:** Yerel görsel-dil modeli (Ollama + `qwen3-vl`), sahne/imge metin gömmeleri ve Türkçe kelime örtüşmesi birlikte kullanılır.
-- **Görsel akış:** Seçilen fotoğrafın renk paleti arka plana ve söz efektlerine taşınır; satır geçişleri yumuşak yapılır.
-- **Zirve efekti:** Şarkının ortalama ses seviyesine göre yükseliş/kapanış aralıkları bulunur; söz satırı bu aralık boyunca fotoğraf paletiyle parlar. Efekt süresi ve sayısı yapılandırılabilir.
-- **Lively Wallpaper:** Duvar kağıdı Lively içinde web duvar kağıdı olarak çalışır. Tarayıcıda da açılabilir.
-- **Yerel çalışma:** Fotoğraflar, sözler ve veritabanı bilgisayarda kalır; API anahtarı veya bulut hesabı gerekmez.
+- **Music source:** Windows media session (SMTC). Works with the Apple Music web player, Spotify, YouTube, and Windows media apps.
+- **Lyrics:** Looks for local `.lrc` files in `lyrics/` first, then searches [LRCLIB](https://lrclib.net). Results are cached in SQLite.
+- **Photo matching:** A local vision-language model (Ollama + `qwen3-vl`), scene/image text embeddings, and language-aware keyword overlap work together.
+- **Visual flow:** The selected photo's color palette drives the background and lyric effects; line transitions are smooth.
+- **Peak effect:** Finds rise/close intervals relative to the track's average loudness; the lyric line glows with the photo palette during each interval. The number and duration of effects are configurable.
+- **Lively Wallpaper:** Runs as a web wallpaper inside Lively. It also opens in a browser.
+- **Local by design:** Photos, lyrics, and the database stay on your computer; no API key or cloud account is required.
 
-## Gereksinimler
+## Requirements
 
-| Bileşen | Not |
+| Component | Notes |
 | --- | --- |
-| Windows 10/11 64-bit | SMTC ve WASAPI için gerekli |
-| Python 3.11+ | Bu projede 3.13 ile geliştirildi |
-| [Ollama](https://ollama.com/) | Yerel görsel model sunucusu |
-| `qwen3-vl:4b-instruct` | ~3,3 GB indirme; varsayılan model |
-| [Lively Wallpaper](https://www.rocksdanister.com/lively/) | İsteğe bağlı; tarayıcıda da çalışır |
-| RAM | 8 GB minimum, 16 GB önerilir |
-| Disk | ~10 GB (4B model); daha büyük modellerde artar |
+| Windows 10/11 64-bit | Required for SMTC and WASAPI |
+| Python 3.11+ | Developed with 3.13 |
+| [Ollama](https://ollama.com/) | Local vision model server |
+| `qwen3-vl:4b-instruct` | ~3.3 GB download; default model |
+| [Lively Wallpaper](https://www.rocksdanister.com/lively/) | Optional; the browser works too |
+| RAM | 8 GB minimum, 16 GB recommended |
+| Disk | ~10 GB (4B model); grows with larger models |
 
-### Model önerileri
+### Model recommendations
 
-**Görsel model (VLM)** — fotoğraf analizi:
+**Vision model (VLM)** — photo analysis:
 
-| Model | İndirme | Önerilen sistem | Not |
+| Model | Download | Recommended system | Notes |
 | --- | --- | --- | --- |
-| `qwen3-vl:2b-instruct` | ~1,9 GB | 8 GB RAM; GPU yok veya 4 GB VRAM | En hızlı seçenek; açıklamalar daha yüzeysel. |
-| `qwen3-vl:4b-instruct` | ~3,3 GB | 16 GB RAM; 4 GB+ VRAM | **Varsayılan ve test edilen.** Kalite/hız dengesi. |
-| `qwen3-vl:8b-instruct` | ~6,2 GB | 32 GB RAM; 12 GB+ VRAM | Daha ayrıntılı analiz; daha yavaş. Bu projede test edilmedi. |
-| `qwen3-vl:30b-a3b-instruct` | ~20 GB | 32 GB RAM; 24 GB VRAM | MoE (3B aktif); 24 GB VRAM sınıfında en güçlü seçenek. Bu projede test edilmedi. |
-| `gemma3:12b` | ~8,2 GB | 32 GB RAM; 12 GB+ VRAM | Farklı model ailesi; 140+ dil. JSON şeması bu projede test edilmedi. |
+| `qwen3-vl:2b-instruct` | ~1.9 GB | 8 GB RAM; no GPU or 4 GB VRAM | Fastest option; descriptions are shallower. |
+| `qwen3-vl:4b-instruct` | ~3.3 GB | 16 GB RAM; 4 GB+ VRAM | **Default and tested.** Best quality/speed balance. |
+| `qwen3-vl:8b-instruct` | ~6.2 GB | 32 GB RAM; 12 GB+ VRAM | More detailed analysis; slower. Not tested in this project. |
+| `qwen3-vl:30b-a3b-instruct` | ~20 GB | 32 GB RAM; 24 GB VRAM | MoE (3B active); strongest option in the 24 GB class. Not tested in this project. |
+| `gemma3:12b` | ~8.2 GB | 32 GB RAM; 12 GB+ VRAM | Different model family; 140+ languages. JSON schema not tested in this project. |
 
-**Gömme modeli** — söz/fotoğraf metin eşleştirmesi:
+**Embedding model** — lyric/photo text matching:
 
-| Model | Boyut | Not |
+| Model | Dimensions | Notes |
 | --- | --- | --- |
-| `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | 768 | **Varsayılan ve test edilen.** Türkçe dahil çok dilli; CPU'da yeterince hızlı. |
-| `jinaai/jina-embeddings-v3` | 1024 | Türkçe/çok dilli retrieval'da daha güçlü; ~2,3 GB; CC-BY-NC-4.0 (ticari kullanıma kapalı). Doğru sonuç için sözler `query_embed`, fotoğraflar `passage_embed` ile gömülmeli; mevcut `Embedder` ikisi için de `embed` kullandığından küçük bir kod değişikliği gerekir. `reembed.py` + `MATCHER_VERSION` de gerekir; bu projede test edilmedi. |
-| `intfloat/multilingual-e5-large` | 1024 | Güçlü çok dilli model; ~2,2 GB. `query:` / `passage:` önekleri gerekir; mevcut `Embedder` bunları eklemediği için doğrudan drop-in değil. |
+| `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | 768 | **Default and tested.** Multilingual, including Turkish; fast enough on CPU. |
+| `jinaai/jina-embeddings-v3` | 1024 | Stronger multilingual retrieval; ~2.3 GB; CC-BY-NC-4.0 (non-commercial). For best results, lyrics should use `query_embed` and photos should use `passage_embed`; the current `Embedder` uses `embed` for both, so a small code change is required. Also run `reembed.py` and bump `MATCHER_VERSION`; not tested in this project. |
+| `intfloat/multilingual-e5-large` | 1024 | Strong multilingual model; ~2.2 GB. Requires `query:` / `passage:` prefixes; not a drop-in replacement because the current `Embedder` does not add them. |
 
-**Kısa seçim:** GPU yok / 8 GB RAM → 2B; 16 GB RAM + 4 GB VRAM → 4B (varsayılan); 32 GB RAM + 12 GB VRAM → 8B veya `gemma3:12b`; 32 GB RAM + 24 GB VRAM → `qwen3-vl:30b-a3b-instruct`.
+**Quick choice:** no GPU / 8 GB RAM → 2B; 16 GB RAM + 4 GB VRAM → 4B (default); 32 GB RAM + 12 GB VRAM → 8B or `gemma3:12b`; 32 GB RAM + 24 GB VRAM → `qwen3-vl:30b-a3b-instruct`.
 
-> `BAAI/bge-m3` Türkçe için güçlü bir model olsa da fastembed 0.9.1 tarafından desteklenmiyor; kullanmak için farklı bir gömme backend'i gerekir. `paraphrase-multilingual-MiniLM-L12-v2` ise mevcut modelden daha zayıf olduğu için önerilmiyor.
+> `BAAI/bge-m3` is strong for Turkish, but fastembed 0.9.1 does not support it; using it requires a different embedding backend. `paraphrase-multilingual-MiniLM-L12-v2` is not recommended because it performs worse than the current model.
 >
-> Ollama'daki süssüz `qwen3-vl` etiketleri Thinking varyantına denk gelebilir; bu proje `-instruct` etiketleriyle geliştirildi.
+> Unqualified `qwen3-vl` tags may point to Thinking variants; this project was developed with the `-instruct` tags.
 >
-> VLM değiştirdikten sonra `config.yaml` → `ollama.model` değerini güncelleyin ve fotoğrafları `--force` ile yeniden indeksleyin. Gömme modelini değiştirirseniz `embedding.model` / `embedding.dim` değerlerini güncelleyin, `scripts/reembed.py` çalıştırın ve `MATCHER_VERSION` değerini artırın.
+> After changing the VLM, update `ollama.model` in `config.yaml` and re-index photos with `--force`. If you change the embedding model, update `embedding.model` / `embedding.dim`, run `scripts/reembed.py`, and bump `MATCHER_VERSION`.
 
-## Kurulum
+### Vision output language
+
+The VLM writes photo captions, descriptions, tags, and lyric hooks in English by default. Change `ollama.output_language` in `config.yaml` to use another language:
+
+```yaml
+ollama:
+  output_language: "en"   # "tr" for fully localized Turkish output
+```
+
+- `"en"` and `"tr"` localize both free-text fields and categorical fields (`time_of_day`, `weather`, `season`, `setting`).
+- Other language codes or names (for example `"de"` or `"Japanese"`) localize free-text fields; categorical fields stay in English so matching and the editor remain stable.
+- Existing analyses are not rewritten automatically. After changing the language, run:
+  ```powershell
+  .\.venv\Scripts\python.exe scripts\index_photos.py --force
+  ```
+
+### Multilingual matching
+
+The default embedding model is multilingual. Photo analysis can be in English while the song lyrics are Turkish, English, Spanish, or another supported language: both sides are mapped into the same vector space, so a Turkish lyric line can match an English photo description. The VLM language and the lyric language do not have to match.
+
+Keyword overlap is strongest when the photo tags and the lyrics share a language; the bulk of cross-language matching comes from the embedding model. This is why the default multilingual embedding model is kept even when the VLM output is English.
+
+## Installation
 
 ```powershell
-# 1) Depoyu klonlayın
+# 1) Clone the repository
 git clone https://github.com/BERKASCEK/Versekare.git
 cd Versekare
 
-# 2) Python sanal ortamı
+# 2) Create a Python virtual environment
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# 3) Görsel model
+# 3) Pull the vision model
 ollama pull qwen3-vl:4b-instruct
 
-# 4) Fotoğraflarınızı photos/ içine koyun (alt klasörler serbest)
-#    veya config.yaml içindeki paths.photos_dir değerini değiştirin.
+# 4) Put your photos in photos/ (subfolders are allowed)
+#    or change paths.photos_dir in config.yaml.
 
-# 5) Fotoğrafları indeksleyin
+# 5) Index the photos
 .\indexle.bat
 
-# 6) Sunucuyu başlatın
+# 6) Start the server
 .\baslat.bat
 ```
 
-Ardından tarayıcıda <http://127.0.0.1:8765/wallpaper/> adresini açın.
+Then open <http://127.0.0.1:8765/wallpaper/> in a browser.
 
-`baslat.bat` sunucuyu küçültülmüş bir pencerede başlatır ve çıktıyı `logs\server.log` dosyasına yazar. Terminalden çalıştırmak için:
+`baslat.bat` starts the server in a minimized window and writes output to `logs\server.log`. To run it from a terminal:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\run.py
 ```
 
-Müzik olmadan arayüzü denemek için:
+To try the interface without music:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\run.py --demo
@@ -94,78 +116,82 @@ Müzik olmadan arayüzü denemek için:
 
 ### Lively Wallpaper
 
-1. Lively'yi açın ve **Duvar Kağıdı Ekle**'yi seçin.
-2. Web sayfası/dosya olarak bu depodaki `wallpaper/index.html` dosyasını gösterin.
-3. Duvar kağıdını etkinleştirin.
+1. Open Lively and choose **Add Wallpaper**.
+2. Select this repository's `wallpaper/index.html` as a web page/file.
+3. Activate the wallpaper.
 
-`wallpaper/LivelyInfo.json` başlık, önizleme ve lisans bilgisini içerir. Lively kütüphanesine ekledikten sonra `scripts/sync_lively.py`, sunucu her açılışında proje dosyalarını Lively kopyasıyla eşitler.
+`wallpaper/LivelyInfo.json` contains the title, preview, and license metadata. After adding the wallpaper to your Lively library, `scripts/sync_lively.py` keeps the Lively copy in sync with the project files whenever the server starts.
 
-### Fotoğraf yerleşimi
+### Photo fit
 
-Sunucu açıkken `duzenle.bat` tarayıcıda <http://127.0.0.1:8765/editor/> adresini açar. Her fotoğraf için **Tam Ekran** (görseli kaplayacak şekilde kırpar) veya **Sığdır** (tamamını görünür tutar) seçilebilir. Varsayılan tam ekrandır; yalnızca elle değiştirilen fotoğraflar kırpılmadan gösterilir.
+With the server running, `duzenle.bat` opens <http://127.0.0.1:8765/editor/> in your browser. For each photo you can choose **Full Screen** (crops the image to fill the frame) or **Fit** (keeps the whole image visible). The default is Full Screen; only photos you change by hand are shown without cropping.
 
-## Ayarlar
+## Settings
 
-Başlıca değerler `config.yaml` içinde:
+The main values live in `config.yaml`:
 
-| Anahtar | Varsayılan | Açıklama |
+| Key | Default | Description |
 | --- | --- | --- |
-| `paths.photos_dir` | `photos` | Fotoğraf arşivi; göreli yol proje köküne göre çözülür |
-| `paths.lyrics_dir` | `lyrics` | Yerel `.lrc` klasörü |
-| `paths.data_dir` | `data` | SQLite veritabanı ve üretilen küçük görseller |
-| `server.host` / `server.port` | `127.0.0.1` / `8765` | Yerel sunucu |
-| `lyrics.allow_online` | `true` | LRCLIB sorgusunu aç/kapat |
-| `ollama.model` | `qwen3-vl:4b-instruct` | Fotoğraf analizinde kullanılan VLM |
-| `ollama.num_gpu` | `99` | VLM katmanlarını GPU'ya offload eder |
-| `embedding.model` | `paraphrase-multilingual-mpnet-base-v2` | Metin gömme modeli |
-| `peaks.max_peaks` | `9` | Bir çalımda gösterilecek en fazla zirve |
-| `peaks.max_peak_s` | `6.0` | Bir zirve efektinin en uzun süresi (sn) |
-| `peaks.min_gap` | `10.0` | İki zirve başlangıcı arası en az süre (sn) |
+| `paths.photos_dir` | `photos` | Photo archive; relative paths resolve from the project root |
+| `paths.lyrics_dir` | `lyrics` | Local `.lrc` folder |
+| `paths.data_dir` | `data` | SQLite database and generated thumbnails |
+| `server.host` / `server.port` | `127.0.0.1` / `8765` | Local server |
+| `lyrics.allow_online` | `true` | Enable/disable LRCLIB queries |
+| `ollama.model` | `qwen3-vl:4b-instruct` | VLM used for photo analysis |
+| `ollama.output_language` | `en` | VLM output language (`en`, `tr`, or another language name/code) |
+| `ollama.num_gpu` | `99` | Offloads VLM layers to the GPU |
+| `embedding.model` | `paraphrase-multilingual-mpnet-base-v2` | Text embedding model |
+| `peaks.max_peaks` | `9` | Maximum peaks shown per play |
+| `peaks.max_peak_s` | `6.0` | Maximum duration of a peak effect (seconds) |
+| `peaks.min_gap` | `10.0` | Minimum time between two peak starts (seconds) |
 
-`embedding.dim` ile veritabanındaki vektör boyutu uyuşmazsa eşleştirici daha az fotoğraf kullanabilir. Gömme modelini değiştirdikten sonra `scripts/reembed.py` çalıştırın ve `MATCHER_VERSION` değerini artırın.
+If `embedding.dim` does not match the vector dimensions in the database, the matcher may use fewer photos. After changing the embedding model, run `scripts/reembed.py` and bump `MATCHER_VERSION`.
 
-## Fotoğraf indeksleme
+## Photo indexing
 
-İndeksleyici her fotoğraf için şunları üretir:
+For every photo, the indexer produces:
 
-- kısa `caption` ve ayrıntılı bir açıklama,
-- kişiler/nesneler, eylemler, mekân, zaman, hava ve ışık bilgisi,
-- baskın renkler ve algısal parmak izi,
-- sözlerle eşleşebilecek somut imgeler (`lyric_hooks`), etiketler ve ruh hali.
+- a short `caption` and a detailed description,
+- people/objects, actions, place, time, weather, and light,
+- dominant colors and a perceptual fingerprint,
+- concrete images that can match lyrics (`lyric_hooks`), tags, and mood.
 
-Bu analizden `scene` ve `hook` adlı iki metin gömmesi çıkarılır. Eşleştirici söz satırını komşu satırlar ve şarkı temasıyla zenginleştirir; sahne ve imge benzerliğini Türkçe kelime örtüşmesiyle birleştirir.
+Two text embeddings are produced from this analysis: `scene` and `hook`. The matcher enriches each lyric line with neighboring lines and the track theme, then combines scene and image similarity with language-aware keyword overlap.
 
 ```powershell
-# Yalnızca yeni/değişen fotoğraflar
+# Only new/changed photos
 .\.venv\Scripts\python.exe scripts\index_photos.py
 
-# Hepsini yeniden analiz et
+# Re-analyze everything
 .\.venv\Scripts\python.exe scripts\index_photos.py --force
 
-# Farklı bir klasörü dene; veritabanındaki diğer kayıtları silme
-.\.venv\Scripts\python.exe scripts\index_photos.py --dir photos --no-prune
+# Try a different folder without deleting other database records
+.\.venv\Scripts\python.exe scripts\index_photos.py --dir photos\test --no-prune
+
+# Override the VLM output language for one run
+.\.venv\Scripts\python.exe scripts\index_photos.py --language tr --force
 ```
 
-İlk indeksleme, fotoğraf sayısına ve modele göre saatler sürebilir. İşlem artımlıdır: tamamlanan fotoğraflar kaydedilir, yarıda kalan çalışma sonraki sefer kaldığı yerden devam eder.
+The first index can take hours depending on the number of photos and the model. Indexing is incremental: completed photos are saved, and an interrupted run continues from where it stopped.
 
-## Zirve efekti
+## Peak effect
 
-Algılayıcı, şarkının sessiz olmayan çerçevelerinden bir dB ortalaması tutar. Kısa vadeli RMS bu ortalamanın `level_db` üstüne çıkıp `confirm_s` boyunca sürerse zirve açılır. Ses ortalamaya `release_db` kadar yaklaşınca, zirve tepesinden `fall_db` kadar düşünce veya `max_peak_s` dolunca zirve kapanır. Efekt tam olarak bu aralıkta gösterilir; kapanışta `peak_end` mesajıyla söner.
+The detector keeps a dB average from the non-silent frames of the track. When the short-term RMS rises above that average by `level_db` and stays there for `confirm_s`, a peak opens. It closes when the level approaches the average within `release_db`, drops by `fall_db` from its top, or reaches `max_peak_s`. The effect is shown exactly during this interval and fades out with the `peak_end` message.
 
-Canlıda en fazla `max_peaks` zirve gösterilir. Kalan aralıklar `data/app.db` içindeki `track_analysis` tablosuna yazılır; sonraki çalımlarda en yüksek skorlu aralıklar seçilir. Şarkı başındaki giriş yükselmeleri `intro_guard_s` ile atlanır.
+At most `max_peaks` peaks are shown live. Remaining intervals are stored in the `track_analysis` table in `data/app.db`; on later plays, the highest-scoring intervals are selected. Intro rises at the start of a track are skipped with `intro_guard_s`.
 
-## Proje yapısı
+## Project structure
 
 ```
 Versekare/
-├─ app/                  Python çekirdeği (motor, eşleştirici, ses, API)
-├─ editor/               Fotoğraf yerleşim editörü
-├─ scripts/              İndeksleme, önizleme ve tanılama araçları
-├─ tests/                Birim testleri
-├─ wallpaper/            Lively web duvar kağıdı
-├─ photos/               Kullanıcı fotoğrafları (git dışında)
-├─ lyrics/               Yerel .lrc dosyaları (git dışında)
-├─ data/                 SQLite ve üretilen görseller (çalışma zamanında oluşur)
+├─ app/                  Python core (engine, matcher, audio, API)
+├─ editor/               Photo fit editor
+├─ scripts/              Indexing, preview, and diagnostics tools
+├─ tests/                Unit tests
+├─ wallpaper/            Lively web wallpaper
+├─ photos/               User photos (ignored by git)
+├─ lyrics/               Local .lrc files (ignored by git)
+├─ data/                 SQLite and generated images (created at runtime)
 ├─ config.yaml
 ├─ requirements.txt
 ├─ baslat.bat
@@ -173,9 +199,9 @@ Versekare/
 └─ duzenle.bat
 ```
 
-`photos/`, `lyrics/`, `data/` ve `logs/` klasörleri `.gitignore` içindedir. Bu depoda kişisel fotoğraf veya söz bulunmaz.
+`photos/`, `lyrics/`, `data/`, and `logs/` are listed in `.gitignore`. This repository contains no personal photos or lyrics.
 
-## Testler
+## Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
@@ -183,22 +209,23 @@ Versekare/
 node --check wallpaper\app.js
 ```
 
-## Gizlilik
+## Privacy
 
-- Fotoğraflar, yerel sözler ve veritabanı yalnızca bilgisayarınızda kalır.
-- `lyrics.allow_online` açıkken LRCLIB'e yalnızca parça adı, sanatçı, albüm ve süre gönderilir.
-- Projede telemetri veya harici analiz servisi yoktur.
-- İndeksleme ve eşleştirme tamamen yerel modellerle yapılır.
+- Photos, local lyrics, and the database stay on your computer.
+- When `lyrics.allow_online` is enabled, only the track title, artist, album, and duration are sent to LRCLIB.
+- There is no telemetry or external analytics service.
+- Indexing and matching use local models only.
 
-## Bilinen sınırlamalar
+## Known limitations
 
-- Windows'a özgüdür: medya okuma SMTC, ses yakalama WASAPI loopback kullanır.
-- LRCLIB'den yalnızca senkronsuz düz söz gelirse satır satır gösterim yapılmaz; yerel `.lrc` önerilir.
-- Lively ve Ollama ayrı uygulamalardır; kendi kurulum ve lisanslarına tabidir.
-- İlk fotoğraf indeksleme VLM nedeniyle yavaştır.
+- Windows-only: media reading uses SMTC, and audio capture uses WASAPI loopback.
+- If LRCLIB only returns unsynchronized plain lyrics, line-by-line display is not possible; local `.lrc` files are recommended.
+- Lively and Ollama are separate applications with their own installation and license terms.
+- The first photo index is slow because of the VLM.
+- Cross-language matching is handled mainly by the multilingual embedding model; keyword overlap is strongest when the photo analysis and lyrics use the same language.
 
-## Lisans
+## License
 
-Özel mülk, ticari kullanıma kapalı lisans. Kaynak kodu kişisel, ticari olmayan amaçlarla inceleyebilir ve değiştirebilirsiniz; ticari kullanım, yeniden dağıtım ve yayımlama önceden yazılı izin gerektirir. Metnin tamamı ve bağlayıcı koşullar için [LICENSE](LICENSE) dosyasına bakın.
+Proprietary, non-commercial license. You may inspect and modify the source code for personal, non-commercial purposes; commercial use, redistribution, and publication require prior written permission. See [LICENSE](LICENSE) for the full text and binding terms.
 
-Telif hakkı (c) 2026 BERKASCEK. Üçüncü taraf bileşenler (Lively, Ollama, fastembed, LRCLIB vb.) kendi lisanslarını korur.
+Copyright (c) 2026 BERKASCEK. Third-party components (Lively, Ollama, fastembed, LRCLIB, etc.) retain their own licenses.

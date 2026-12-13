@@ -64,7 +64,7 @@ const API_ORIGIN = (() => {
 
 function setConnected(on) {
   els.conn.classList.toggle("on", on);
-  els.conn.title = on ? "sunucuya bağlı" : "sunucuya bağlanılamadı";
+  els.conn.title = on ? "connected to server" : "cannot connect to server";
 }
 
 function sendClient(message) {
@@ -312,20 +312,20 @@ function updateProgress(track) {
 function updateBadge(track, lyrics) {
   els.badge.classList.toggle("muted", !track.playing);
   if (!track.playing) {
-    els.badge.textContent = "duraklatıldı";
+    els.badge.textContent = "paused";
     return;
   }
   const status = lyrics && lyrics.status;
   if (status === "loading") {
-    els.badge.textContent = "söz aranıyor";
+    els.badge.textContent = "finding lyrics";
   } else if (status === "plain") {
-    els.badge.textContent = "düz söz";
+    els.badge.textContent = "plain lyrics";
   } else if (status === "none") {
-    els.badge.textContent = "söz yok";
+    els.badge.textContent = "no lyrics";
   } else if (status === "error") {
-    els.badge.textContent = "çevrimdışı";
+    els.badge.textContent = "offline";
   } else {
-    els.badge.textContent = "canlı";
+    els.badge.textContent = "live";
   }
 }
 
@@ -462,9 +462,10 @@ function render(state) {
 
 function tickClock() {
   const now = new Date();
-  els.clock.textContent = now.toLocaleTimeString("tr-TR", {
+  els.clock.textContent = now.toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
   });
 }
 

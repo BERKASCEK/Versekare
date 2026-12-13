@@ -78,7 +78,7 @@ def photo_text(row: dict, kind: str = "scene") -> str:
         if text and key not in seen:
             seen.add(key)
             unique.append(text)
-    return " . ".join(unique) or "fotoğraf"
+    return " . ".join(unique) or "photo"
 
 
 def _dhash(image: Image.Image, size: int = 8) -> str:
@@ -123,10 +123,11 @@ class PhotoIndexer:
         *,
         model: str | None = None,
         vision: VisionModel | None = None,
+        language: str | None = None,
     ):
         self.cfg = cfg
         self.db = db
-        self.vision = vision or VisionModel(cfg.ollama, model=model)
+        self.vision = vision or VisionModel(cfg.ollama, model=model, language=language)
         self.embedder = Embedder(
             cfg.embedding.model,
             providers=cfg.embedding.providers,
@@ -179,16 +180,16 @@ class PhotoIndexer:
                     if row["id"] in embedded_ids:
                         stats.skipped += 1
                         if on_progress:
-                            on_progress(position, len(files), path, "atlandı")
+                            on_progress(position, len(files), path, "skipped")
                         continue
                     pending_embedding.append(int(row["id"]))
                     stats.skipped += 1
                     if on_progress:
-                        on_progress(position, len(files), path, "gömme eksik")
+                        on_progress(position, len(files), path, "embeddings missing")
                     continue
 
             if on_progress:
-                on_progress(position, len(files), path, "analiz ediliyor")
+                on_progress(position, len(files), path, "analyzing")
             try:
                 photo_id = self._index_one(path, stat.st_mtime, stat.st_size)
             except Exception as error:  # noqa: BLE001
@@ -197,18 +198,18 @@ class PhotoIndexer:
                 stats.failed += 1
                 stats.errors.append(f"{path.name}: {error}")
                 if on_progress:
-                    on_progress(position, len(files), path, "hata")
+                    on_progress(position, len(files), path, "error")
                 continue
 
             stats.indexed += 1
             if on_progress:
-                on_progress(position, len(files), path, "tamam")
+                on_progress(position, len(files), path, "done")
             # Gömmeyi hemen kaydet: son adımda çökme olursa emek kaybolmasın.
             try:
                 self._embed_photos([photo_id])
             except Exception as error:  # noqa: BLE001
                 log.exception("gömme hatası: %s", path)
-                stats.errors.append(f"{path.name} gömme: {error}")
+                stats.errors.append(f"{path.name} embedding: {error}")
                 pending_embedding.append(photo_id)
 
         if pending_embedding:
@@ -216,7 +217,7 @@ class PhotoIndexer:
                 self._embed_photos(pending_embedding)
             except Exception as error:  # noqa: BLE001
                 log.exception("eksik gömmeler hesaplanamadı")
-                stats.errors.append(f"gömme: {error}")
+                stats.errors.append(f"embedding: {error}")
 
         if prune and files:
             stats.removed = self.db.delete_photos_except([str(path) for path in files])

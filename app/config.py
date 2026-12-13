@@ -59,6 +59,7 @@ class PeaksConfig:
 class OllamaConfig:
     host: str = "http://127.0.0.1:11434"
     model: str = "qwen3-vl:4b-instruct"
+    output_language: str = "en"
     max_image_px: int = 768
     num_ctx: int = 4096
     num_predict: int = 900

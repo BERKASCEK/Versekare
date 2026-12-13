@@ -41,7 +41,7 @@ class Embedder:
         return self._model
 
     def embed(self, texts: Iterable[str], batch_size: int = 32) -> np.ndarray:
-        items = [text if text.strip() else "boş" for text in texts]
+        items = [text if text.strip() else "empty" for text in texts]
         if not items:
             return np.zeros((0, self.dim), dtype=np.float32)
         model = self._load()

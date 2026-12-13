@@ -622,7 +622,7 @@ class Engine:
                     descriptor.get("weather"),
                 ):
                     text = str(value or "").strip()
-                    if text and text.lower() != "belirsiz" and text not in meta_parts:
+                    if text and text.casefold() not in {"belirsiz", "unknown"} and text not in meta_parts:
                         meta_parts.append(text)
                 photo = {
                     "id": descriptor["id"],

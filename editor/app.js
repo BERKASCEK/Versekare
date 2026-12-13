@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 
 const FIT_MODES = ["cover", "contain"];
-const LABELS = { cover: "Tam Ekran", contain: "Sığdır" };
+const LABELS = { cover: "Full Screen", contain: "Fit" };
 
 const state = {
   photos: [],
@@ -38,6 +38,14 @@ function normalizeFit(value) {
   return text === "contain" ? "contain" : "cover";
 }
 
+function fold(value) {
+  return String(value || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/ı/g, "i");
+}
+
 function photoUrl(photo) {
   return `/photos/${photo.id}`;
 }
@@ -54,17 +62,15 @@ function photoText(photo) {
     ...(photo.tags || []),
     ...(photo.lyric_hooks || []),
     ...(photo.subjects || []),
-  ]
-    .join(" ")
-    .toLocaleLowerCase("tr");
+  ].join(" ");
 }
 
 function visiblePhotos() {
-  const query = state.query.trim().toLocaleLowerCase("tr");
+  const query = fold(state.query.trim());
   return state.photos.filter((photo) => {
     const fit = normalizeFit(photo.fit);
     if (state.filter !== "all" && fit !== state.filter) return false;
-    return !query || photoText(photo).includes(query);
+    return !query || fold(photoText(photo)).includes(query);
   });
 }
 
@@ -79,14 +85,14 @@ function toast(message, isError = false) {
 function updateSummary() {
   const counts = { all: state.photos.length, cover: 0, contain: 0 };
   for (const photo of state.photos) counts[normalizeFit(photo.fit)] += 1;
-  els.summary.querySelector('[data-count="all"]').textContent = `${counts.all} foto`;
-  els.summary.querySelector('[data-count="cover"]').textContent = `${counts.cover} tam ekran`;
-  els.summary.querySelector('[data-count="contain"]').textContent = `${counts.contain} sığdır`;
+  els.summary.querySelector('[data-count="all"]').textContent = `${counts.all} photos`;
+  els.summary.querySelector('[data-count="cover"]').textContent = `${counts.cover} full screen`;
+  els.summary.querySelector('[data-count="contain"]').textContent = `${counts.contain} fit`;
 }
 
 function updateBulkBar() {
   const count = state.selected.size;
-  els.selectedCount.textContent = `${count} seçili`;
+  els.selectedCount.textContent = `${count} selected`;
   els.bulkBar.classList.toggle("hidden", count === 0);
   const visible = visiblePhotos();
   els.selectAll.checked =
@@ -125,12 +131,12 @@ function card(photo) {
   const thumb = document.createElement("button");
   thumb.type = "button";
   thumb.className = "thumb";
-  thumb.title = "Karşılaştır";
+  thumb.title = "Compare";
   const image = document.createElement("img");
   image.loading = "lazy";
   image.decoding = "async";
   image.src = photoUrl(photo);
-  image.alt = photo.caption || photo.name || `Fotoğraf ${photo.id}`;
+  image.alt = photo.caption || photo.name || `Photo ${photo.id}`;
   const badge = document.createElement("span");
   badge.className = "badge";
   badge.textContent = LABELS[fit];
@@ -140,18 +146,18 @@ function card(photo) {
   const body = document.createElement("div");
   body.className = "card-body";
   const title = document.createElement("h3");
-  title.textContent = photo.caption || photo.name || `Fotoğraf ${photo.id}`;
+  title.textContent = photo.caption || photo.name || `Photo ${photo.id}`;
   const meta = document.createElement("p");
   meta.textContent =
     [photo.place, photo.time_of_day, photo.weather]
-      .filter((value) => value && value !== "belirsiz")
+      .filter((value) => value && value !== "unknown" && value !== "belirsiz")
       .join(" · ") || photo.name || "";
   body.append(title, meta);
 
   const modes = document.createElement("div");
   modes.className = "modes";
   modes.setAttribute("role", "group");
-  modes.setAttribute("aria-label", "Yerleşim modu");
+  modes.setAttribute("aria-label", "Fit mode");
   for (const mode of FIT_MODES) {
     const button = document.createElement("button");
     button.type = "button";
@@ -165,7 +171,7 @@ function card(photo) {
   const compare = document.createElement("button");
   compare.type = "button";
   compare.className = "compare-btn";
-  compare.textContent = "Karşılaştır";
+  compare.textContent = "Compare";
   compare.addEventListener("click", () => openCompare(photo));
 
   el.append(pick, thumb, body, modes, compare);
@@ -204,12 +210,12 @@ async function saveFit(id, fit, options = {}) {
       body: JSON.stringify({ fit: next }),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    toast(`${LABELS[next]} kaydedildi`);
+    toast(`${LABELS[next]} saved`);
     if (options.close) closeCompare();
   } catch (error) {
     photo.fit = previous;
     render();
-    toast(`Kaydedilemedi: ${error.message}`, true);
+    toast(`Could not save: ${error.message}`, true);
   }
 }
 
@@ -232,7 +238,7 @@ async function applyBulk(fit) {
       body: JSON.stringify({ ids, fit }),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    toast(`${ids.length} foto ${LABELS[fit]} yapıldı`);
+    toast(`${ids.length} photos set to ${LABELS[fit]}`);
     state.selected.clear();
     render();
   } catch (error) {
@@ -241,7 +247,7 @@ async function applyBulk(fit) {
       if (photo) photo.fit = value;
     }
     render();
-    toast(`Toplu kayıt başarısız: ${error.message}`, true);
+    toast(`Bulk save failed: ${error.message}`, true);
   }
 }
 
@@ -254,7 +260,7 @@ function updateCompareSelection() {
 
 function openCompare(photo) {
   state.current = photo;
-  els.modalTitle.textContent = photo.caption || photo.name || `Fotoğraf ${photo.id}`;
+  els.modalTitle.textContent = photo.caption || photo.name || `Photo ${photo.id}`;
   const url = photoUrl(photo);
   els.coverPreview.src = url;
   els.containPreview.src = url;
@@ -281,7 +287,7 @@ async function load() {
     }));
     render();
   } catch (error) {
-    toast(`Fotoğraflar yüklenemedi: ${error.message}`, true);
+    toast(`Could not load photos: ${error.message}`, true);
   }
 }
 

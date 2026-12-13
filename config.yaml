@@ -38,6 +38,9 @@ peaks:
 ollama:
   host: "http://127.0.0.1:11434"
   model: "qwen3-vl:4b-instruct"
+  # VLM output language: "en" (default) or "tr" for fully localized
+  # categorical fields. Other language codes/names localize free text only.
+  output_language: "en"
   max_image_px: 768
   num_ctx: 4096
   # Zengin analiz şeması (betimleme + listeler) için daha uzun çıktı alanı.
