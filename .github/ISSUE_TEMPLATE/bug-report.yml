@@ -1,0 +1,103 @@
+name: Bug report
+description: Report what is not working and where you got stuck.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Please provide enough detail to help reproduce it.
+        **Protect your privacy:** Do not attach personal photos, lyric files, passwords, access tokens, or other private information. Remove sensitive details before sharing logs.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What is the problem?
+      description: Briefly describe what is happening and which feature is not working.
+      placeholder: For example, the app starts but the lyrics for the currently playing song do not appear.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can the problem be reproduced?
+      description: List the steps from the initial state until the problem occurs. Include what you clicked or which command you ran at each step.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: blocked-at
+    attributes:
+      label: Exactly where did you get stuck?
+      description: Describe the last step you completed, what appeared on screen, and what prevented you from continuing. If this happened during setup, include the command you ran.
+      placeholder: After which step did the problem start? What do you see, and what were you trying to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs. actual behavior
+      description: What did you expect to happen, and what happened instead? Be as specific as possible.
+      placeholder: |
+        Expected:
+        Actual:
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does this happen?
+      options:
+        - Every time
+        - Sometimes
+        - It happened only once
+        - I have not been able to try again
+    validations:
+      required: true
+
+  - type: textarea
+    id: error
+    attributes:
+      label: Error message or relevant logs
+      description: If available, include the exact error message and relevant log lines. Share only the relevant excerpt, not entire logs, and remove private information.
+      render: text
+      placeholder: Paste the error message here, or leave blank if there is none.
+    validations:
+      required: false
+
+  - type: textarea
+    id: troubleshooting
+    attributes:
+      label: What have you tried?
+      description: List the troubleshooting steps you tried and what happened after each one. If you have not tried anything yet, say so.
+      placeholder: For example, I restarted the app, but the problem persisted.
+    validations:
+      required: false
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: System and app information
+      description: Provide whatever information you know. You can leave unknown fields blank.
+      placeholder: |
+        Versekare version/commit:
+        Windows version:
+        Python version:
+        Ollama version and model (if used):
+        Music source (if relevant):
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Add any other details that may help explain the problem. If attaching a screenshot, make sure it does not contain personal content.
+    validations:
+      required: false
