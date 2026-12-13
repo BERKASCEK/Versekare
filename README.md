@@ -35,17 +35,21 @@ Windows'ta çalan müziği dinleyen; sözleri orijinal dilinde duvar kağıdına
 | `qwen3-vl:2b-instruct` | ~1,9 GB | 8 GB RAM; GPU yok veya 4 GB VRAM | En hızlı seçenek; açıklamalar daha yüzeysel. |
 | `qwen3-vl:4b-instruct` | ~3,3 GB | 16 GB RAM; 4 GB+ VRAM | **Varsayılan ve test edilen.** Kalite/hız dengesi. |
 | `qwen3-vl:8b-instruct` | ~6,2 GB | 32 GB RAM; 12 GB+ VRAM | Daha ayrıntılı analiz; daha yavaş. Bu projede test edilmedi. |
+| `qwen3-vl:30b-a3b-instruct` | ~20 GB | 32 GB RAM; 24 GB VRAM | MoE (3B aktif); 24 GB VRAM sınıfında en güçlü seçenek. Bu projede test edilmedi. |
+| `gemma3:12b` | ~8,2 GB | 32 GB RAM; 12 GB+ VRAM | Farklı model ailesi; 140+ dil. JSON şeması bu projede test edilmedi. |
 
 **Gömme modeli** — söz/fotoğraf metin eşleştirmesi:
 
-| Model | Boyut | Öneri |
+| Model | Boyut | Not |
 | --- | --- | --- |
 | `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` | 768 | **Varsayılan ve test edilen.** Türkçe dahil çok dilli; CPU'da yeterince hızlı. |
-| `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | 384 | Düşük donanımda daha hızlı ve daha az bellek; eşleşme kalitesi biraz daha düşük. |
-| `BAAI/bge-m3` | 1024 | Daha güçlü çok dilli model; daha yavaş ve daha fazla bellek. Gelişmiş kullanım, bu projede test edilmedi. |
+| `jinaai/jina-embeddings-v3` | 1024 | Türkçe/çok dilli retrieval'da daha güçlü; ~2,3 GB; CC-BY-NC-4.0 (ticari kullanıma kapalı). Doğru sonuç için sözler `query_embed`, fotoğraflar `passage_embed` ile gömülmeli; mevcut `Embedder` ikisi için de `embed` kullandığından küçük bir kod değişikliği gerekir. `reembed.py` + `MATCHER_VERSION` de gerekir; bu projede test edilmedi. |
+| `intfloat/multilingual-e5-large` | 1024 | Güçlü çok dilli model; ~2,2 GB. `query:` / `passage:` önekleri gerekir; mevcut `Embedder` bunları eklemediği için doğrudan drop-in değil. |
 
-**Kısa seçim:** GPU yok / 8 GB RAM → 2B; 16 GB RAM + 4 GB VRAM → 4B (varsayılan); 32 GB RAM + 12 GB VRAM → 8B.
+**Kısa seçim:** GPU yok / 8 GB RAM → 2B; 16 GB RAM + 4 GB VRAM → 4B (varsayılan); 32 GB RAM + 12 GB VRAM → 8B veya `gemma3:12b`; 32 GB RAM + 24 GB VRAM → `qwen3-vl:30b-a3b-instruct`.
 
+> `BAAI/bge-m3` Türkçe için güçlü bir model olsa da fastembed 0.9.1 tarafından desteklenmiyor; kullanmak için farklı bir gömme backend'i gerekir. `paraphrase-multilingual-MiniLM-L12-v2` ise mevcut modelden daha zayıf olduğu için önerilmiyor.
+>
 > Ollama'daki süssüz `qwen3-vl` etiketleri Thinking varyantına denk gelebilir; bu proje `-instruct` etiketleriyle geliştirildi.
 >
 > VLM değiştirdikten sonra `config.yaml` → `ollama.model` değerini güncelleyin ve fotoğrafları `--force` ile yeniden indeksleyin. Gömme modelini değiştirirseniz `embedding.model` / `embedding.dim` değerlerini güncelleyin, `scripts/reembed.py` çalıştırın ve `MATCHER_VERSION` değerini artırın.
