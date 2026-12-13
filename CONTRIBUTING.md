@@ -1,15 +1,17 @@
 # Contributing to Versekare
 
-Thank you for your interest in improving Versekare. Contributions are welcome in areas such as bug fixes, documentation, tests, performance improvements, and interface accessibility.
+## Contribution policy
 
-## Before you start
+Versekare is currently a single-author project maintained by **BERKASCEK**. External source changes and pull requests are not accepted at this time.
 
-- Read the [README](README.md) and [developer documentation](README-DEVELOPER.md).
-- Review the [license](LICENSE), especially the project’s non-commercial and redistribution restrictions.
-- Check existing issues and pull requests before starting work.
-- For a substantial feature or behavior change, open an issue first so the approach can be discussed.
+This means:
 
-## Development setup
+- Pull requests from other contributors will not be merged.
+- Proposed code or documentation changes should not be submitted as patches or PRs.
+- Issues may still be used to report problems or suggest ideas, but there is no guarantee that they will be implemented.
+- Forking or redistribution is prohibited under the project [license](LICENSE).
+
+## Development setup for the project owner
 
 Windows 10/11 64-bit is recommended for the full application workflow.
 
@@ -32,8 +34,8 @@ Do not commit personal photos, lyrics, databases, generated thumbnails, logs, AP
 
 ## Making a change
 
-1. Create a focused branch from `main`.
-2. Keep the change small and limit it to one issue or feature.
+1. Work on a focused branch or directly on `main` as appropriate.
+2. Keep the change limited to one issue or feature.
 3. Follow the existing Python, JavaScript, HTML, CSS, and configuration conventions.
 4. Use clear names and add comments only where the implementation needs clarification.
 5. Update relevant documentation and configuration examples.
@@ -41,7 +43,7 @@ Do not commit personal photos, lyrics, databases, generated thumbnails, logs, AP
 
 ## Validation
 
-Run the most relevant checks before opening a pull request:
+Run the relevant checks before completing a change:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
@@ -49,47 +51,25 @@ Run the most relevant checks before opening a pull request:
 node --check wallpaper\app.js
 ```
 
-When your change affects photo indexing or matching, also run the relevant indexing and matching diagnostics from `README-DEVELOPER.md`.
+When a change affects photo indexing or matching, also run the relevant indexing and matching diagnostics from `README-DEVELOPER.md`.
 
-## Reporting bugs
+## Bug reports and feature ideas
 
-Include as much of the following as possible:
+A report or suggestion should include:
 
-- A clear description of the problem
-- Steps to reproduce it
+- A clear description
+- Steps to reproduce, for bugs
 - Expected and actual behavior
 - Windows and Python versions
 - Ollama version and configured model
 - Relevant log lines, screenshots, or test output
 
-Do not publish personal content or private system information in bug reports.
-
-## Proposing features
-
-Describe:
-
-- The user problem or workflow that needs improvement
-- The proposed behavior
-- Alternative approaches considered
-- Whether the change affects privacy, licensing, Windows integration, or external services
-
-## Pull requests
-
-A pull request should:
-
-- Have a clear title and explain the problem and solution
-- Link the related issue, if applicable
-- Describe tests that were run
-- Include screenshots or recordings for visible interface changes
-- Preserve the project’s local-first and privacy-preserving behavior
-- Avoid unrelated formatting or refactoring
-
-A maintainer may request changes or additional validation before merging.
+Do not publish personal content or private system information.
 
 ## Copyright and licensing
 
-Do not submit code, media, or documentation that you do not have the right to contribute.
+Do not add code, media, or documentation that the project owner does not have the right to use or distribute.
 
-By contributing, you confirm that you have the necessary rights to your contribution and agree that it may be used and maintained as part of Versekare under the project’s applicable licenses and written terms. Third-party components must retain their original licenses.
+Versekare is governed by the [LICENSE](LICENSE). Commercial use, redistribution, publication, and distribution of modified copies are prohibited unless the project owner grants explicit written permission.
 
-Do not use Versekare or contribution material for commercial purposes contrary to the [LICENSE](LICENSE).
+The project name and copyright remain with **BERKASCEK**. Third-party components retain their original licenses.
